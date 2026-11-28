@@ -94,3 +94,7 @@ foreach ($path in $uwpSources | Where-Object { $_ -match '[\\/]Views[\\/]' }) {
     }
 }
 Write-Output 'PASS: playback pages do not access declared private/protected LiveRoomVM members.'
+
+# Isolate mocked HTTP/danmaku boundaries from the shared playback test assembly.
+& pwsh -NoLogo -NoProfile -File (Join-Path $PSScriptRoot 'Test-DouyinRoomLoading.ps1')
+if ($LASTEXITCODE -ne 0) { throw "Douyin room loading checks failed: $LASTEXITCODE" }

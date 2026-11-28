@@ -44,12 +44,7 @@ namespace AllLive.Core
         private const string ACCEPT_LANGUAGE = "zh-CN,zh;q=0.9,en;q=0.8";
         private const string REFERER = "https://live.douyin.com";
         private const string AUTHORITY = "live.douyin.com";
-        private static readonly TimeSpan[] RoomDetailRetryDelays =
-        {
-            TimeSpan.FromSeconds(5),
-            TimeSpan.FromSeconds(15),
-            TimeSpan.FromSeconds(30),
-        };
+        private readonly DouyinCookieCache cookieCache = new DouyinCookieCache();
 
         private readonly object headersSync = new object();
         private readonly Dictionary<string, string> headers = new Dictionary<string, string>
@@ -67,12 +62,6 @@ namespace AllLive.Core
         private async Task<Dictionary<string, string>> GetRequestHeaders(CancellationToken cancellationToken = default(CancellationToken))
         {
             var requestHeaders = SnapshotRequestHeaders();
-            var manualCookie = CoreConfig.GetDouyinCookie();
-            if (string.IsNullOrWhiteSpace(manualCookie)
-                && (requestHeaders.ContainsKey("Cookie") || requestHeaders.ContainsKey("cookie")))
-            {
-                return requestHeaders;
-            }
             var cookie = await ResolveCookieAsync(cancellationToken: cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             requestHeaders["Cookie"] = cookie;
@@ -320,52 +309,41 @@ namespace AllLive.Core
         /// <returns></returns>
         private async Task<LiveRoomDetail> GetRoomDetailByRoomID(string roomId, CancellationToken cancellationToken = default(CancellationToken))
         {
-            var roomData = await GetRoomDataByRoomID(roomId, cancellationToken: cancellationToken);
-            // 通过房间信息获取WebRid
-            var webRid = roomData["data"]["room"]["owner"]["web_rid"].ToString();
-            // 读取用户唯一ID，用于弹幕连接
-            // 似乎这个参数不是必须的，先随机生成一个
-            //var userUniqueId = await GetUserUniqueId(webRid);
-            var userUniqueId = GenerateRandomNumber(12).ToString();
-            var room = roomData["data"]["room"];
-            var owner = room["owner"];
-            var status = room["status"].ToObject<int>();
-            // roomId是一次性的，用户每次重新开播都会生成一个新的roomId
-            // 所以如果roomId对应的直播间状态不是直播中，就通过webRid获取直播间信息
-            if (status == 4)
-            {
-                var result = await GetRoomDetailByWebRid(webRid, cancellationToken: cancellationToken);
-                return result;
-            }
-            var roomStatus = status == 2;
-            // 主要是为了获取cookie,用于弹幕websocket连接
-            var headers = await GetRequestHeaders(cancellationToken: cancellationToken);
-            return new LiveRoomDetail()
+            var data = await GetRoomDataByRoomID(roomId, cancellationToken);
+            var room = data?["data"]?["room"];
+            var webRid = TryGetRoomWebRid(room);
+            var status = LiveStatusParser.ReadRequiredNumber(room?["status"]);
+            RememberWebRidRoomId(webRid, roomId);
+            if (status == 4 && !string.IsNullOrEmpty(webRid))
+                return await GetRoomDetailByWebRid(webRid, cancellationToken);
+            return await BuildRoomDetailFromReflow(room, webRid ?? roomId, roomId, cancellationToken);
+        }
+
+        private async Task<LiveRoomDetail> BuildRoomDetailFromReflow(JToken room, string webRid, string roomId, CancellationToken token)
+        {
+            var live = LiveStatusParser.IsLive(room?["status"], 2, 4);
+            var owner = room?["owner"];
+            var requestHeaders = await GetRequestHeaders(token);
+            return new LiveRoomDetail
             {
                 RoomID = webRid,
-                Title = room["title"].ToString(),
-                Cover = roomStatus ? room["cover"]["url_list"][0].ToString() : "",
-                UserName = owner["nickname"].ToString(),
-                UserAvatar = owner["avatar_thumb"]["url_list"][0].ToString(),
-                Online = roomStatus
-                  ? (int)(TryGetDouyinPopularity(room) ?? 0)
-                  : 0,
-                Popularity = roomStatus ? TryGetDouyinPopularity(room) : null,
-                ViewerCount = roomStatus ? TryGetDouyinViewerCount(room) : null,
-                Status = roomStatus,
+                Title = room?["title"]?.ToString() ?? "",
+                Cover = live ? room?["cover"]?["url_list"]?.FirstOrDefault()?.ToString() ?? "" : "",
+                UserName = owner?["nickname"]?.ToString() ?? "",
+                UserAvatar = owner?["avatar_thumb"]?["url_list"]?.FirstOrDefault()?.ToString() ?? "",
+                Online = live ? (int)(TryGetDouyinPopularity(room) ?? 0) : 0,
+                Popularity = live ? TryGetDouyinPopularity(room) : null,
+                ViewerCount = live ? TryGetDouyinViewerCount(room) : null,
+                Status = live,
                 Url = $"https://live.douyin.com/{webRid}",
                 Introduction = owner?["signature"]?.ToString() ?? "",
                 Notice = "",
-                DanmakuData = new DouyinDanmakuArgs()
+                DanmakuData = new DouyinDanmakuArgs
                 {
-                    WebRid = webRid,
-                    RoomId = roomId,
-                    UserId = userUniqueId,
-                    Cookie = headers["Cookie"],
+                    WebRid = webRid, RoomId = roomId, UserId = GenerateRandomNumber(19), Cookie = requestHeaders["Cookie"]
                 },
-                Data = roomStatus ? room["stream_url"] : null,
+                Data = live ? room["stream_url"] : null
             };
-
         }
 
         /// <summary>
@@ -376,35 +354,10 @@ namespace AllLive.Core
         /// webRid一般长度为11-12位，例如：416144012050
         /// </param>
         /// <returns></returns>
-        private async Task<LiveRoomDetail> GetRoomDetailByWebRid(string webRid, CancellationToken cancellationToken = default(CancellationToken))
+        private Task<LiveRoomDetail> GetRoomDetailByWebRid(string webRid, CancellationToken cancellationToken = default(CancellationToken))
         {
-            Exception lastBlockedException = null;
-            var totalAttempts = RoomDetailRetryDelays.Length + 1;
-            for (var attempt = 1; attempt <= totalAttempts; attempt++)
-            {
-                try
-                {
-                    if (attempt > 1)
-                    {
-                        CoreDebug.Log(() => $"[Douyin] 房间详情重试开始 webRid={webRid} attempt={attempt}/{totalAttempts}");
-                    }
-                    return await GetRoomDetailByWebRidOnce(webRid, cancellationToken: cancellationToken);
-                }
-                catch (DouyinRoomDataBlockedException ex)
-                {
-                    lastBlockedException = ex;
-                    if (attempt >= totalAttempts)
-                    {
-                        break;
-                    }
-
-                    var delay = RoomDetailRetryDelays[attempt - 1];
-                    CoreDebug.Log(() => $"[Douyin] 房间详情被风控/验证码拦截，准备重试 webRid={webRid} attempt={attempt}/{totalAttempts} delayMs={(int)delay.TotalMilliseconds} err={ex.Message}");
-                    await Task.Delay(delay, cancellationToken: cancellationToken);
-                }
-            }
-
-            throw new DouyinRoomDataBlockedException($"已重试{totalAttempts}次仍无法读取直播间数据", lastBlockedException);
+            return DouyinRoomRequestPolicy.LoadAsync(
+                () => GetRoomDetailByWebRidOnce(webRid, cancellationToken), cancellationToken);
         }
 
         private async Task<LiveRoomDetail> GetRoomDetailByWebRidOnce(string webRid, CancellationToken cancellationToken = default(CancellationToken))
@@ -416,12 +369,35 @@ namespace AllLive.Core
             }
             catch (DouyinRoomDataBlockedException)
             {
-                // 命中风控（444/验证码）时不再回退HTML：暂停期结束后由重试循环再次尝试，避免暂停期重复请求加重风控。
+                // 命中明确风控时停止本轮，不自动重复请求延长全局暂停。
                 throw;
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                CoreDebug.Log(() => $"[Douyin] GetRoomDetailByWebRidApi失败 webRid={webRid} err={ex.GetType().FullName}: {ex.Message}");
+                CoreDebug.Log(() => $"[Douyin] GetRoomDetailByWebRidApi失败 webRid={webRid} error={DouyinRoomRequestPolicy.DescribeError(ex)}");
+            }
+            // Reuse internal IDs resolved by status refreshes before trying the same web host again.
+            var roomId = GetRememberedRoomId(webRid);
+            if (DouyinRoomPageParser.IsInternalRoomId(roomId))
+            {
+                try
+                {
+                    var data = await GetRoomDataByRoomID(roomId, cancellationToken);
+                    var room = data?["data"]?["room"];
+                    var ownerWebRid = TryGetRoomWebRid(room);
+                    if (LiveStatusParser.ReadRequiredNumber(room?["status"]) == 2
+                        && (string.IsNullOrEmpty(ownerWebRid) || ownerWebRid == webRid))
+                    {
+                        CoreDebug.Log(() => $"[Douyin] 房间详情使用reflow备用接口 webRid={webRid} roomId={roomId}");
+                        return await BuildRoomDetailFromReflow(room, webRid, roomId, cancellationToken);
+                    }
+                    // An ended cached ID can belong to an earlier broadcast; resolve the current page.
+                }
+                catch (DouyinRoomDataBlockedException) { throw; }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    CoreDebug.Log(() => $"[Douyin] 房间详情reflow失败 webRid={webRid} error={DouyinRoomRequestPolicy.DescribeError(ex)}");
+                }
             }
             return await GetRoomDetailByWebRidHtml(webRid, cancellationToken: cancellationToken);
         }
@@ -435,6 +411,7 @@ namespace AllLive.Core
 
             var userData = data["user"];
             var roomId = roomData["id_str"].ToString();
+            RememberWebRidRoomId(webRid, roomId);
 
             // 读取用户唯一ID，用于弹幕连接
             // 似乎这个参数不是必须的，先随机生成一个
@@ -482,13 +459,13 @@ namespace AllLive.Core
         private async Task<LiveRoomDetail> GetRoomDetailByWebRidHtml(string webRid, CancellationToken cancellationToken = default(CancellationToken))
         {
             var roomData = await GetRoomDataHtml(webRid, cancellationToken: cancellationToken);
-            var roomId = roomData["roomStore"]["roomInfo"]["room"]["id_str"].ToString();
-            var userUniqueId =
-                roomData["userStore"]["odin"]["user_unique_id"].ToString();
+            var roomId = GetRoomIdFromRoomToken(roomData["roomStore"]["roomInfo"]["room"]);
+            RememberWebRidRoomId(webRid, roomId);
+            var userUniqueId = roomData["userStore"]?["odin"]?["user_unique_id"]?.ToString() ?? GenerateRandomNumber(19);
 
             var room = roomData["roomStore"]["roomInfo"]["room"];
             var owner = room["owner"];
-            var anchor = roomData["roomStore"]["roomInfo"]["anchor"];
+            var anchor = roomData["roomStore"]["roomInfo"]["anchor"] ?? owner;
             var roomStatus = room["status"].ToObject<int>() == 2;
 
             // 主要是为了获取cookie,用于弹幕websocket连接
@@ -554,7 +531,7 @@ namespace AllLive.Core
         /// <returns></returns>
         private async Task<string> GetWebCookie(string webRid, CancellationToken cancellationToken = default(CancellationToken))
         {
-            return await ResolveCookieAsync(webRid, cancellationToken: cancellationToken);
+            return (await GetRequestHeaders(cancellationToken))["Cookie"];
         }
 
         /// <summary>
@@ -589,36 +566,37 @@ namespace AllLive.Core
             {
                 var resp = await response.Content.ReadAsStringAsync();
                 var statusCode = (int)response.StatusCode;
-                CoreDebug.Log(() => $"[Douyin] GetRoomDataHtml status={statusCode} respLen={resp?.Length ?? 0} head={TrimForLog(resp)}");
+                CoreDebug.Log(() => $"[Douyin] GetRoomDataHtml status={statusCode} respLen={resp?.Length ?? 0}");
                 if (!response.IsSuccessStatusCode && statusCode == 444)
                 {
                     CoreDebug.Log(() => "[Douyin] GetRoomDataHtml触发风控(444)");
                     DouyinRequestGate.ReportBlocked(DouyinBlockKind.Http444, "GetRoomDataHtml");
                     throw new DouyinRoomDataBlockedException("直播间HTML请求返回444");
                 }
-                if (IsDouyinCaptchaPage(resp))
+                response.EnsureSuccessStatusCode();
+                var state = DouyinRoomPageParser.ParseState(resp);
+                if (state != null) return state;
+                if (DouyinRoomPageParser.IsChallenge(resp))
                 {
-                    CoreDebug.Log(() => "[Douyin] GetRoomDataHtml触发验证码中间页");
                     DouyinRequestGate.ReportBlocked(DouyinBlockKind.Captcha, "GetRoomDataHtml");
                     throw new DouyinRoomDataBlockedException("直播间HTML返回验证码中间页");
                 }
-
-                var state = TryParseRenderData(resp);
-                if (state != null)
+                var internalId = DouyinRoomPageParser.ExtractRoomId(resp);
+                if (internalId != null)
                 {
-                    return state;
+                    RememberWebRidRoomId(webRid, internalId);
+                    var reflow = await GetRoomDataByRoomID(internalId, cancellationToken);
+                    var room = reflow?["data"]?["room"];
+                    LiveStatusParser.IsLive(room?["status"], 2, 4);
+                    // Normalize the fallback to the state consumed by both status and details.
+                    return new JObject
+                    {
+                        ["roomStore"] = new JObject { ["roomInfo"] = new JObject { ["room"] = room.DeepClone(), ["anchor"] = room["owner"]?.DeepClone() } },
+                        ["userStore"] = new JObject { ["odin"] = new JObject { ["user_unique_id"] = GenerateRandomNumber(19) } }
+                    };
                 }
-
-                Regex regex = new Regex("\\{\\\\\"state\\\\\":\\{\\\\\"appStore.*?\\]\\\\n", RegexOptions.Singleline);
-                Match match = regex.Match(resp ?? "");
-                string json = match.Success ? match.Groups[0].Value : "";
-                if (string.IsNullOrEmpty(json))
-                {
-                    CoreDebug.Log(() => "[Douyin] GetRoomDataHtml解析失败: 未找到RENDER_DATA或state");
-                    throw new DouyinRoomDataBlockedException("直播间HTML缺少RENDER_DATA或state");
-                }
-                json = json.Trim().Replace("\\\"", "\"").Replace("\\\\", "\\").Replace("]\\n", "");
-                return JObject.Parse(json)["state"];
+                // A changed page format must not pause all rooms as if it were a captcha.
+                throw new InvalidOperationException("抖音直播间页面缺少有效房间数据，请检查房间号或更新客户端");
             }
         }
 
@@ -658,7 +636,7 @@ namespace AllLive.Core
                 var statusCode = (int)response.StatusCode;
                 if (!response.IsSuccessStatusCode)
                 {
-                    CoreDebug.Log(() => $"[Douyin] GetRoomDataApi status={statusCode} respLen={resp?.Length ?? 0} head={TrimForLog(resp)}");
+                    CoreDebug.Log(() => $"[Douyin] GetRoomDataApi status={statusCode} respLen={resp?.Length ?? 0}");
                     if (statusCode == 444)
                     {
                         DouyinRequestGate.ReportBlocked(DouyinBlockKind.Http444, "GetRoomDataApi");
@@ -668,16 +646,29 @@ namespace AllLive.Core
                 }
             }
 
-
-           
-            return JObject.Parse(resp)["data"];
+            try
+            {
+                var data = JObject.Parse(resp)["data"];
+                if (data != null && data.Type != JTokenType.Null) return data;
+            }
+            catch (JsonException) when (DouyinRoomPageParser.IsChallenge(resp))
+            {
+                DouyinRequestGate.ReportBlocked(DouyinBlockKind.Captcha, "GetRoomDataApi");
+                throw new DouyinRoomDataBlockedException("直播间详情API返回验证码中间页");
+            }
+            if (DouyinRoomPageParser.IsChallenge(resp))
+            {
+                DouyinRequestGate.ReportBlocked(DouyinBlockKind.Captcha, "GetRoomDataApi");
+                throw new DouyinRoomDataBlockedException("直播间详情API返回验证码中间页");
+            }
+            throw new InvalidOperationException("抖音直播间详情API返回空数据");
         }
 
         private async Task<JToken> GetRoomDataByRoomID(string roomId, CancellationToken cancellationToken = default(CancellationToken))
         {
             // reflow/info 属于抖音直播间数据请求，同样服从风控暂停闸门。
             await DouyinRequestGate.WaitAsync(cancellationToken: cancellationToken);
-            var resp = await HttpUtil.GetString($"https://webcast.amemv.com/webcast/room/reflow/info/",
+            using (var response = await HttpUtil.Get("https://webcast.amemv.com/webcast/room/reflow/info/",
                 headers: await GetRequestHeaders(cancellationToken: cancellationToken),
                 queryParameters: new Dictionary<string, string>
                 {
@@ -688,8 +679,17 @@ namespace AllLive.Core
                     {"version_code","99.99.99" },
                     {"app_id","6383" },
                 },
-                cancellationToken: cancellationToken);
-            return JObject.Parse(resp);
+                ensureSuccess: false,
+                cancellationToken: cancellationToken))
+            {
+                if ((int)response.StatusCode == 444)
+                {
+                    DouyinRequestGate.ReportBlocked(DouyinBlockKind.Http444, "GetRoomDataByRoomID");
+                    throw new DouyinRoomDataBlockedException("直播间reflow接口返回444");
+                }
+                response.EnsureSuccessStatusCode();
+                return JObject.Parse(await response.Content.ReadAsStringAsync());
+            }
         }
 
         public Task<List<LivePlayQuality>> GetPlayQuality(LiveRoomDetail roomDetail, CancellationToken cancellationToken = default(CancellationToken))
@@ -894,7 +894,7 @@ namespace AllLive.Core
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                CoreDebug.Log(() => $"[Douyin] GetLiveStatusByWebRidApi失败 webRid={webRid} err={ex.GetType().FullName}: {ex.Message}");
+                CoreDebug.Log(() => $"[Douyin] GetLiveStatusByWebRidApi失败 webRid={webRid} error={DouyinRoomRequestPolicy.DescribeError(ex)}");
             }
 
             // 第二通道：reflow/info（无签名，基于 19 位 room_id），仅复用本会话已解析到的映射。
@@ -914,9 +914,10 @@ namespace AllLive.Core
                     // 已结束(4)/其他值不能直接判未开播：主播可能已在新房间开播，继续走HTML兜底确认。
                     CoreDebug.Log(() => $"[Douyin] GetLiveStatus reflow第二通道未确认开播 webRid={webRid} roomId={reflowRoomId} status={reflowStatus}，继续HTML兜底");
                 }
+                catch (DouyinRoomDataBlockedException) { throw; }
                 catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {
-                    CoreDebug.Log(() => $"[Douyin] GetLiveStatus reflow第二通道失败 webRid={webRid} roomId={reflowRoomId} err={ex.GetType().FullName}: {ex.Message}");
+                    CoreDebug.Log(() => $"[Douyin] GetLiveStatus reflow第二通道失败 webRid={webRid} roomId={reflowRoomId} error={DouyinRoomRequestPolicy.DescribeError(ex)}");
                 }
             }
             else
@@ -970,73 +971,9 @@ namespace AllLive.Core
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                CoreDebug.Log(() => $"[Douyin] GetABogus local failed err={ex.GetType().FullName}: {ex.Message}");
+                CoreDebug.Log(() => $"[Douyin] GetABogus local failed error={DouyinRoomRequestPolicy.DescribeError(ex)}");
             }
             return Task.FromResult(url);
-        }
-
-        private static JToken TryParseRenderData(string html)
-        {
-            if (string.IsNullOrEmpty(html))
-            {
-                return null;
-            }
-            try
-            {
-                var match = Regex.Match(html,
-                    @"<script id=""RENDER_DATA"" type=""application\/json"">(.*?)<\/script>",
-                    RegexOptions.Singleline);
-                if (!match.Success)
-                {
-                    return null;
-                }
-                var renderData = match.Groups[1].Value ?? "";
-                if (string.IsNullOrEmpty(renderData))
-                {
-                    return null;
-                }
-                try
-                {
-                    renderData = Uri.UnescapeDataString(renderData);
-                }
-                catch
-                {
-                }
-                var json = JObject.Parse(renderData);
-                if (json["state"] != null)
-                {
-                    return json["state"];
-                }
-                return null;
-            }
-            catch (Exception ex)
-            {
-                CoreDebug.Log(() => $"[Douyin] RENDER_DATA解析失败: {ex.GetType().FullName}: {ex.Message}");
-                return null;
-            }
-        }
-
-        private static bool IsDouyinCaptchaPage(string html)
-        {
-            if (string.IsNullOrEmpty(html))
-            {
-                return false;
-            }
-            return html.IndexOf("验证码中间页", StringComparison.OrdinalIgnoreCase) >= 0
-                || html.IndexOf("captcha", StringComparison.OrdinalIgnoreCase) >= 0;
-        }
-
-        private static string TrimForLog(string value, int maxLen = 200)
-        {
-            if (string.IsNullOrEmpty(value))
-            {
-                return "";
-            }
-            if (value.Length <= maxLen)
-            {
-                return value;
-            }
-            return value.Substring(0, maxLen);
         }
 
         private static string NormalizeCookie(string value)
@@ -1053,57 +990,31 @@ namespace AllLive.Core
             return cookie;
         }
 
-        private async Task<string> ResolveCookieAsync(string webRid = null, CancellationToken cancellationToken = default(CancellationToken))
+        private Task<string> ResolveCookieAsync(CancellationToken cancellationToken = default(CancellationToken))
         {
-            var cookieMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var manualCookie = CoreConfig.GetDouyinCookie();
-            if (!string.IsNullOrWhiteSpace(manualCookie))
-            {
-                cookieMap = ParseCookie(NormalizeCookie(manualCookie));
-            }
-            else
-            {
-                var requestHeaders = SnapshotRequestHeaders();
-                string existingCookie;
-                if ((requestHeaders.TryGetValue("Cookie", out existingCookie) || requestHeaders.TryGetValue("cookie", out existingCookie))
-                    && !string.IsNullOrWhiteSpace(existingCookie))
-                {
-                    cookieMap = ParseCookie(existingCookie);
-                }
-            }
-
-            if (!cookieMap.ContainsKey("ttwid"))
-            {
-                using (var resp = await TryHeadAsync("https://live.douyin.com", cancellationToken: cancellationToken))
-                {
-                    MergeCookiesFromResponse(cookieMap, resp);
-                }
-            }
-
-            if (!cookieMap.ContainsKey("msToken") || !cookieMap.ContainsKey("__ac_nonce"))
-            {
-                var url = string.IsNullOrWhiteSpace(webRid)
-                    ? "https://live.douyin.com"
-                    : $"https://live.douyin.com/{webRid}";
-                using (var resp = await TryHeadAsync(url, cancellationToken: cancellationToken))
-                {
-                    MergeCookiesFromResponse(cookieMap, resp);
-                }
-            }
-
-            return BuildCookie(cookieMap);
+            return cookieCache.ResolveAsync(NormalizeCookie(CoreConfig.GetDouyinCookie()), FetchAnonymousCookieAsync, cancellationToken);
         }
 
-        private async Task<HttpResponseMessage> TryHeadAsync(string url, CancellationToken cancellationToken = default(CancellationToken))
+        private async Task<string> FetchAnonymousCookieAsync(CancellationToken cancellationToken)
         {
+            var requestHeaders = SnapshotRequestHeaders();
+            requestHeaders.Remove("Cookie");
+            requestHeaders.Remove("cookie");
             try
             {
-                return await HttpUtil.Head(url, SnapshotRequestHeaders(), cancellationToken: cancellationToken);
+                using (var response = await HttpUtil.Get("https://live.douyin.com/", requestHeaders,
+                    ensureSuccess: false, cancellationToken: cancellationToken))
+                {
+                    if (!response.IsSuccessStatusCode) return "";
+                    var cookies = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    MergeCookiesFromResponse(cookies, response);
+                    return BuildCookie(cookies);
+                }
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                Console.WriteLine(ex.Message);
-                return null;
+                CoreDebug.Log(() => $"[Douyin] 匿名Cookie预请求失败 error={DouyinRoomRequestPolicy.DescribeError(ex)}");
+                return "";
             }
         }
 
@@ -1123,45 +1034,12 @@ namespace AllLive.Core
             }
         }
 
-        private static Dictionary<string, string> ParseCookie(string cookie)
-        {
-            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (string.IsNullOrWhiteSpace(cookie))
-            {
-                return map;
-            }
-            var parts = cookie.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
-            foreach (var part in parts)
-            {
-                var kv = part.Split(new[] { '=' }, 2);
-                var key = kv[0].Trim();
-                if (string.IsNullOrEmpty(key))
-                {
-                    continue;
-                }
-                var value = kv.Length > 1 ? kv[1].Trim() : "";
-                map[key] = value;
-            }
-            return map;
-        }
-
         private static void MergeCookiePair(Dictionary<string, string> map, string pair)
         {
-            if (string.IsNullOrWhiteSpace(pair))
-            {
-                return;
-            }
+            if (string.IsNullOrWhiteSpace(pair)) return;
             var kv = pair.Split(new[] { '=' }, 2);
             var key = kv[0].Trim();
-            if (string.IsNullOrEmpty(key))
-            {
-                return;
-            }
-            var value = kv.Length > 1 ? kv[1].Trim() : "";
-            if (!map.ContainsKey(key))
-            {
-                map[key] = value;
-            }
+            if (key.Length > 0 && !map.ContainsKey(key)) map[key] = kv.Length > 1 ? kv[1].Trim() : "";
         }
 
         private static string BuildCookie(Dictionary<string, string> map)
