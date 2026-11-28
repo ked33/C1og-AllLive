@@ -12,6 +12,7 @@ $sources = @(
     (Join-Path $repoRoot 'AllLive.Core\BilibiliRoomFilter.cs'),
     (Join-Path $repoRoot 'AllLive.Core\PlaybackHealthTracker.cs'),
     (Join-Path $repoRoot 'AllLive.Core\DouyinRequestGate.cs'),
+    (Join-Path $repoRoot 'AllLive.Core\DouyinStreamSelector.cs'),
     (Join-Path $repoRoot 'AllLive.Core\Helper\CoreDebug.cs'),
     (Join-Path $repoRoot 'AllLive.Core\Helper\HttpUtil.cs'),
     (Join-Path $repoRoot 'AllLive.Core\Helper\CoreConfig.cs'),
@@ -24,6 +25,7 @@ $sources = @(
     (Join-Path $repoRoot '.github\tests\NetworkOptimizationTests.cs'),
     (Join-Path $repoRoot '.github\tests\PlaybackRecoveryTests.cs'),
     (Join-Path $repoRoot '.github\tests\DouyinRequestGateTests.cs'),
+    (Join-Path $repoRoot '.github\tests\DouyinStreamSelectorTests.cs'),
     (Join-Path $repoRoot '.github\tests\BilibiliRoomFilterTests.cs'),
     (Join-Path $repoRoot '.github\tests\HlsPlaybackTests.cs'),
     (Join-Path $repoRoot '.github\tests\HlsPreferenceStoreTests.cs')
@@ -34,6 +36,7 @@ $references += Join-Path $PSHOME 'Newtonsoft.Json.dll'
 Add-Type -Path $sources -ReferencedAssemblies $references -CompilerOptions '/nowarn:1701'
 [AllLive.Tests.PlaybackRecoveryTests]::RunAsync().GetAwaiter().GetResult()
 [AllLive.Tests.DouyinRequestGateTests]::RunAsync().GetAwaiter().GetResult()
+[AllLive.Tests.DouyinStreamSelectorTests]::Run()
 [AllLive.Tests.BilibiliRoomFilterTests]::RunAsync().GetAwaiter().GetResult()
 [AllLive.Tests.NetworkOptimizationTests]::RunAsync().GetAwaiter().GetResult()
 [AllLive.Tests.HlsPlaybackTests]::RunAsync().GetAwaiter().GetResult()
