@@ -145,6 +145,13 @@ namespace AllLive.UWP.ViewModels
                     return;
                 }
                 LoaddingLiveStatus = true;
+                // The local list is already bound. Account cookies and site
+                // configuration must be ready before starting live-status probes.
+                await global::AllLive.UWP.App.EnsureStartupInitializationAsync();
+                if (version != _refreshVersion)
+                {
+                    return;
+                }
                 var failedCount = await UpdateLiveStatusAsync(list, version, loadRoomDetail, token);
                 if (version != _refreshVersion)
                 {

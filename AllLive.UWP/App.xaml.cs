@@ -142,20 +142,24 @@ namespace AllLive.UWP
         /// </summary>
         /// <param name="e">有关启动请求和过程的详细信息。</param>
         private static Task startupInitialization;
+        private static readonly object startupInitializationLock = new object();
 
-        private static Task EnsureStartupInitializationAsync()
+        internal static Task EnsureStartupInitializationAsync()
         {
-            return startupInitialization ?? (startupInitialization = InitializeStartupAsync());
+            lock (startupInitializationLock)
+            {
+                if (startupInitialization == null || startupInitialization.IsFaulted || startupInitialization.IsCanceled)
+                {
+                    startupInitialization = InitializeStartupAsync();
+                }
+                return startupInitialization;
+            }
         }
 
         private static async Task InitializeStartupAsync()
         {
             // Keep the first frame independent from storage and account I/O.
-            await Task.WhenAll(
-                DatabaseHelper.InitializeDatabase(),
-                ApplyDouyinCookieSettingAsync(),
-                DouyuAccount.InitializeAsync());
-            _ = DouyuAccount.RefreshAsync();
+            // These must be set synchronously before navigation can create pages.
             NSDanmaku.Controls.Danmaku.InitDanmakuDpi();
             if (Utils.IsXbox)
             {
@@ -163,6 +167,11 @@ namespace AllLive.UWP
                 App.Current.Resources["GridViewDesiredWidth"] = 200.0;
                 App.Current.Resources["GridViewItemHeight"] = 148.0;
             }
+            await Task.WhenAll(
+                DatabaseHelper.InitializeDatabase(),
+                ApplyDouyinCookieSettingAsync(),
+                DouyuAccount.InitializeAsync());
+            _ = DouyuAccount.RefreshAsync();
         }
 
         private static Grid CreateStartupShell()
@@ -215,8 +224,13 @@ namespace AllLive.UWP
                     rootFrame.Content = CreateStartupShell();
                     ThemeHelper.Apply(rootFrame);
                     Window.Current.Activate();
-                    await EnsureStartupInitializationAsync();
+
+                    // Start storage/account initialization, but build the page tree
+                    // immediately. FavoriteVM renders the local list before waiting
+                    // for account-dependent live status.
+                    _ = EnsureStartupInitializationAsync();
                     rootFrame.Navigate(typeof(BaseFramePage), e.Arguments);
+                    LogHelper.LogDebug(() => "[Startup] Navigation requested; elapsedMs=" + launchTiming?.ElapsedMilliseconds);
                 }
                 else
                 {
@@ -232,9 +246,10 @@ namespace AllLive.UWP
             ThemeHelper.Apply(rootFrame);
             if (!e.PrelaunchActivated)
             {
-                LogHelper.LogDebug(() => "[Startup] Main window activated; elapsedMs=" + launchTiming?.ElapsedMilliseconds);
                 LocalServiceManager.RegisterCurrentView();
                 DouyinPauseToast.RegisterCurrentView();
+                await EnsureStartupInitializationAsync();
+                LogHelper.LogDebug(() => "[Startup] Startup initialization complete; elapsedMs=" + launchTiming?.ElapsedMilliseconds);
             }
         }
 

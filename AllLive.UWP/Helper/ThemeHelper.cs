@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Windows.ApplicationModel.Core;
 using Windows.UI;
@@ -193,19 +193,21 @@ namespace AllLive.UWP.Helper
             // 仅主线程写入 Application.Resources，避免新窗口 0x8001010E
             if (CanMutateAppResources())
             {
+                // Resource dictionaries are expensive to rebuild and invalidate all
+                // bound styles. Apply them only when the effective theme changed.
+                var appResourcesNeedApply = _lastAppliedTheme != theme || AppliedKeys.Count == 0;
                 if (IsCustomPaletteTheme(theme))
                 {
-                    ApplyPalette(GetPalette(theme));
+                    if (appResourcesNeedApply)
+                    {
+                        ApplyPalette(GetPalette(theme));
+                    }
                 }
-                else if (_lastAppliedTheme != theme || AppliedKeys.Count > 0)
+                else if (appResourcesNeedApply)
                 {
                     ClearCustomPalette();
                     _lastChromeBackground = null;
                     // 系统浅/深色也去掉边框，保持观感一致
-                    ApplyBorderlessChrome();
-                }
-                else if (theme == ThemeLight || theme == ThemeDark)
-                {
                     ApplyBorderlessChrome();
                 }
 

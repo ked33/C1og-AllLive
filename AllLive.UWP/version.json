@@ -1,6 +1,6 @@
 {
-	"version": "2.3.91",
-	"versionCode": 20391,
-	"message": "修复直播间新窗口顶部白条，安装完成后自动打开应用。",
+	"version": "2.3.92",
+	"versionCode": 20392,
+	"message": "优化冷启动：减少主题重复应用，让关注页导航与初始化并行。",
 	"url": "ms-windows-store://pdp?productid=9N1TWG2G84VD"
 }
