@@ -1,6 +1,6 @@
 {
-	"version": "2.3.87",
-	"versionCode": 20387,
-	"message": "修复深色主题下直播间新窗口顶部出现白条的问题。",
+	"version": "2.3.88",
+	"versionCode": 20388,
+	"message": "修复直播间新窗口首次显示时顶部闪现白色背景的问题。",
 	"url": "ms-windows-store://pdp?productid=9N1TWG2G84VD"
 }

@@ -33,7 +33,7 @@
             IsHitTestVisible="False" />
         <Grid
             x:Name="TitleBarGrid"
-            Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+            Background="Transparent">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition />

@@ -211,7 +211,7 @@ namespace AllLive.UWP.Helper
                         registeredAt = clock?.ElapsedMilliseconds ?? -1;
                         frame = new Frame();
                         loading = CreateLiveRoomLoading(data, out var titleBar);
-                        root = new Grid();
+                        root = new Grid { Background = loading.Background };
                         root.Children.Add(frame);
                         root.Children.Add(loading);
                         if (!string.IsNullOrWhiteSpace(liveRoomKey))
