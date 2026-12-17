@@ -1,6 +1,6 @@
 {
-	"version": "2.3.85",
-	"versionCode": 20385,
-	"message": "1. 修复抖音默认画质排序，按实际画质独立整理播放线路\n2. 兼容抖音新直播页面，修复正常页面被误判为验证码导致请求暂停\n3. 增加房间详情备用接口和有界网络重试，减少重复Cookie预请求",
+	"version": "2.3.86",
+	"versionCode": 20386,
+	"message": "优化直播间新窗口打开速度，先显示加载界面，再初始化播放页。",
 	"url": "ms-windows-store://pdp?productid=9N1TWG2G84VD"
 }

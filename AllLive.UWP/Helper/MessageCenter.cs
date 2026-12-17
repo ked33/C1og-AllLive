@@ -7,7 +7,9 @@ using AllLive.UWP.Views;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,6 +20,7 @@ using Windows.UI.Popups;
 using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
 
 namespace AllLive.UWP.Helper
@@ -126,20 +129,31 @@ namespace AllLive.UWP.Helper
         private static async Task OpenLiveRoomWindowAsync(object data)
         {
             var liveRoomKey = GetLiveRoomWindowKey(data);
-            // Own this request until showing/navigation finish, not for a fixed timeout.
+            // The opening claim protects lookup and initial showing. Once the view is
+            // shown, subsequent clicks can restore it even while the loading UI is up.
             if (!TryMarkLiveRoomWindowOpening(liveRoomKey)) return;
 
+            var clock = LogHelper.Enabled ? Stopwatch.StartNew() : null;
+            long reservedAt = -1, createdAt = -1, dispatcherAt = -1, registeredAt = -1, activatedAt = -1;
+            long shownAt = -1, renderedAt = -1, navigatingAt = -1, readyAt = -1;
+            var outcome = "closed";
+            var holdsOpeningClaim = true;
             CoreApplicationView newView = null;
+            Grid root = null;
+            Grid loading = null;
             Frame frame = null;
             var newViewId = 0;
             var viewClosed = 0;
+            Task<long> firstFrame = null;
+            Action stopWaitingForFirstFrame = null;
             var pageReady = false;
-            using (var serviceView = LocalServiceManager.ReserveNewView())
             try
             {
                 if (!string.IsNullOrWhiteSpace(liveRoomKey) &&
                     OpenLiveRoomWindows.TryGetValue(liveRoomKey, out var existingViewId))
                 {
+                    outcome = "reuse";
+                    newViewId = existingViewId;
                     if (existingViewId == ApplicationView.GetForCurrentView().Id) return;
                     try
                     {
@@ -149,61 +163,116 @@ namespace AllLive.UWP.Helper
                     {
                         LogHelper.LogDebug(() => "[Window] Existing view unavailable: " + ex.GetType().Name);
                     }
-                    RemoveLiveRoomWindow(liveRoomKey, existingViewId);
+                    if (OpenLiveRoomWindows.TryGetValue(liveRoomKey, out var registeredViewId) &&
+                        registeredViewId == existingViewId)
+                    {
+                        // A rejected show request does not establish that this view closed.
+                        outcome = "reuse-rejected";
+                        Utils.ShowMessageToast("无法恢复直播间窗口，请从任务栏切换或重试");
+                        return;
+                    }
+                    outcome = "closed";
+                    newViewId = 0;
                 }
 
-                newView = CoreApplication.CreateNewView();
-                await newView.Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                using (var serviceView = LocalServiceManager.ReserveNewView())
                 {
-                    var view = ApplicationView.GetForCurrentView();
-                    var coreWindow = Window.Current.CoreWindow;
-                    newViewId = view.Id;
-                    LocalServiceManager.RegisterCurrentView();
-                    DouyinPauseToast.RegisterCurrentView();
-                    frame = new Frame();
-                    ThemeHelper.Apply(frame);
-                    // Subscribe before the page and activation: a closing view must be
-                    // removed before its cleanup can clear content or wait on sockets.
-                    view.Consolidated += (sender, args) =>
+                    reservedAt = clock?.ElapsedMilliseconds ?? -1;
+                    newView = CoreApplication.CreateNewView();
+                    createdAt = clock?.ElapsedMilliseconds ?? -1;
+                    if (!await RunLiveRoomViewActionAsync(newView, () =>
                     {
-                        Interlocked.Exchange(ref viewClosed, 1);
-                        RemoveLiveRoomWindow(liveRoomKey, newViewId);
-                        if (!(frame.Content is LiveRoomPage))
+                        dispatcherAt = clock?.ElapsedMilliseconds ?? -1;
+                        var view = ApplicationView.GetForCurrentView();
+                        var window = Window.Current;
+                        var coreWindow = window.CoreWindow;
+                        newViewId = view.Id;
+
+                        void MarkClosed()
                         {
-                            try { coreWindow.Close(); } catch { }
+                            RemoveLiveRoomWindow(liveRoomKey, newViewId);
+                            Interlocked.Exchange(ref viewClosed, 1);
+                            stopWaitingForFirstFrame?.Invoke();
+                            stopWaitingForFirstFrame = null;
                         }
-                    };
-                    coreWindow.Closed += (sender, args) =>
-                    {
-                        Interlocked.Exchange(ref viewClosed, 1);
-                        RemoveLiveRoomWindow(liveRoomKey, newViewId);
-                    };
-                    if (!string.IsNullOrWhiteSpace(liveRoomKey))
-                        OpenLiveRoomWindows[liveRoomKey] = newViewId;
-                    // Build the final chrome/layout before showing the view. Room I/O and
-                    // the native player start later, without replacing Window.Content.
-                    if (!frame.Navigate(typeof(LiveRoomPage), data, new SuppressNavigationTransitionInfo()))
-                        throw new InvalidOperationException("Live room navigation failed.");
-                    ((LiveRoomPage)frame.Content).WaitForWindowPresentation = true;
-                    Window.Current.Content = frame;
-                    Window.Current.Activate();
-                });
+
+                        view.Consolidated += (sender, args) =>
+                        {
+                            MarkClosed();
+                            if (!(frame?.Content is LiveRoomPage))
+                            {
+                                window.Content = null;
+                                try { coreWindow.Close(); } catch { }
+                            }
+                        };
+                        coreWindow.Closed += (sender, args) => MarkClosed();
+                        LocalServiceManager.RegisterCurrentView();
+                        DouyinPauseToast.RegisterCurrentView();
+                        registeredAt = clock?.ElapsedMilliseconds ?? -1;
+                        frame = new Frame();
+                        loading = CreateLiveRoomLoading(data, out var titleBar);
+                        root = new Grid();
+                        root.Children.Add(frame);
+                        root.Children.Add(loading);
+                        ThemeHelper.Apply(root);
+                        if (!string.IsNullOrWhiteSpace(liveRoomKey))
+                            OpenLiveRoomWindows[liveRoomKey] = newViewId;
+                        window.Content = root;
+                        CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar = true;
+                        window.SetTitleBar(titleBar);
+                        // TryShow can present the shell before its caller resumes.
+                        firstFrame = WaitForLiveRoomFirstFrameAsync(window, root, clock, out stopWaitingForFirstFrame);
+                        window.Activate();
+                        activatedAt = clock?.ElapsedMilliseconds ?? -1;
+                    })) return;
+                }
 
                 if (Volatile.Read(ref viewClosed) != 0) return;
-                if (!await ApplicationViewSwitcher.TryShowAsStandaloneAsync(newViewId)) return;
+                var shown = await ApplicationViewSwitcher.TryShowAsStandaloneAsync(newViewId);
+                shownAt = clock?.ElapsedMilliseconds ?? -1;
                 if (Volatile.Read(ref viewClosed) != 0) return;
-
-                await newView.Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                if (!shown)
                 {
+                    outcome = "show-rejected";
+                    Utils.ShowMessageToast("打开直播间窗口失败，请重试");
+                    return;
+                }
+
+                ClearLiveRoomWindowOpening(liveRoomKey);
+                holdsOpeningClaim = false;
+                while (!pageReady)
+                {
+                    var rendered = await firstFrame;
                     if (Volatile.Read(ref viewClosed) != 0) return;
-                    // Resolve the current page: a refresh may already have replaced it.
-                    if (frame.Content is LiveRoomPage room) room.NotifyWindowPresented();
-                    pageReady = true;
-                });
+
+                    if (!await RunLiveRoomViewActionAsync(newView, () =>
+                    {
+                        if (Volatile.Read(ref viewClosed) != 0) return;
+                        stopWaitingForFirstFrame = null;
+                        var window = Window.Current;
+                        if (!window.Visible)
+                        {
+                            firstFrame = WaitForLiveRoomFirstFrameAsync(window, root, clock, out stopWaitingForFirstFrame);
+                            return;
+                        }
+
+                        renderedAt = rendered;
+                        navigatingAt = clock?.ElapsedMilliseconds ?? -1;
+                        if (!frame.Navigate(typeof(LiveRoomPage), data, new SuppressNavigationTransitionInfo()))
+                            throw new InvalidOperationException("Live room navigation failed.");
+                        root.Children.Remove(loading);
+                        loading = null;
+                        readyAt = clock?.ElapsedMilliseconds ?? -1;
+                        pageReady = true;
+                    })) return;
+                    if (Volatile.Read(ref viewClosed) != 0) return;
+                }
+                outcome = "ready";
             }
             catch (Exception ex)
             {
-                LogHelper.LogDebug(() => "[Window] Open failed: " + ex.GetType().Name);
+                outcome = "failed";
+                LogHelper.LogDebug(() => "[Window] Open failed: " + (ex.InnerException ?? ex).GetType().Name);
                 if (Volatile.Read(ref viewClosed) == 0)
                     Utils.ShowMessageToast("打开直播间失败，请重试");
             }
@@ -215,23 +284,132 @@ namespace AllLive.UWP.Helper
                     if (newViewId != 0) LocalServiceManager.UnregisterView(newViewId);
                     try
                     {
-                        await newView.Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
+                        var cleanup = Task.CompletedTask;
+                        if (await RunLiveRoomViewActionAsync(newView, () =>
                         {
-                            if (Volatile.Read(ref viewClosed) != 0) return;
-                            Interlocked.Exchange(ref viewClosed, 1);
+                            if (Interlocked.Exchange(ref viewClosed, 1) != 0) return;
+                            stopWaitingForFirstFrame?.Invoke();
+                            stopWaitingForFirstFrame = null;
                             if (frame?.Content is LiveRoomPage room)
-                                await room.CloseLiveRoomWindowAsync();
+                                cleanup = room.CloseLiveRoomWindowAsync();
                             else
                             {
                                 Window.Current.Content = null;
                                 try { Window.Current.CoreWindow.Close(); } catch { }
                             }
-                        });
+                        })) await cleanup;
                     }
                     catch { /* The view may already have closed its dispatcher. */ }
                 }
-                ClearLiveRoomWindowOpening(liveRoomKey);
+                if (holdsOpeningClaim) ClearLiveRoomWindowOpening(liveRoomKey);
+                if (clock != null)
+                {
+                    var totalMs = clock.ElapsedMilliseconds;
+                    _ = Task.Run(() => LogHelper.LogDebug(
+                        $"[Window] Open timing result={outcome} view={newViewId} totalMs={totalMs} " +
+                        $"reserveMs={reservedAt} createMs={createdAt} dispatcherMs={dispatcherAt} registeredMs={registeredAt} " +
+                        $"activateMs={activatedAt} showMs={shownAt} renderMs={renderedAt} " +
+                        $"navigateStartMs={navigatingAt} readyMs={readyAt}"));
+                }
             }
+        }
+
+        private static async Task<bool> RunLiveRoomViewActionAsync(CoreApplicationView view, Action action)
+        {
+            ExceptionDispatchInfo failure = null;
+            var ran = await view.Dispatcher.TryRunAsync(CoreDispatcherPriority.Normal, () =>
+            {
+                try { action(); }
+                catch (Exception ex) { failure = ExceptionDispatchInfo.Capture(ex); }
+            });
+            failure?.Throw();
+            return ran;
+        }
+
+        private static Grid CreateLiveRoomLoading(object data, out Grid titleBar)
+        {
+            var colors = new UISettings();
+            var background = new SolidColorBrush(ThemeHelper.GetTitleBarBackgroundColor() ?? colors.GetColorValue(UIColorType.Background));
+            var foreground = new SolidColorBrush(ThemeHelper.GetTitleBarButtonForeground(colors.GetColorValue(UIColorType.Foreground)));
+            var room = (data as PageArgs)?.Data as LiveRoomItem;
+            titleBar = new Grid { Height = 32, VerticalAlignment = VerticalAlignment.Top, Background = background };
+            titleBar.Children.Add(new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(room?.UserName) ? "直播间" : room.UserName,
+                Margin = new Thickness(12, 0, 144, 0),
+                FontSize = 12,
+                Foreground = foreground,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            var indicator = new StackPanel
+            {
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            indicator.Children.Add(new ProgressRing
+            {
+                Width = 32, Height = 32, HorizontalAlignment = HorizontalAlignment.Center, IsActive = true
+            });
+            indicator.Children.Add(new TextBlock
+            {
+                Text = "正在打开直播间…",
+                Margin = new Thickness(0, 12, 0, 0),
+                Foreground = foreground
+            });
+            var loading = new Grid { Background = background };
+            loading.Children.Add(indicator);
+            loading.Children.Add(titleBar);
+            return loading;
+        }
+
+        private static Task<long> WaitForLiveRoomFirstFrameAsync(Window window, Grid root, Stopwatch clock, out Action cancel)
+        {
+            var presentation = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Some presentation modes may skip the XAML render callback. Bound the
+            // visible wait, and pause it completely while the window is hidden.
+            var fallback = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+
+            void OnRendered(object sender, RenderedEventArgs args)
+            {
+                if (window.Visible && root.IsLoaded) Complete(clock?.ElapsedMilliseconds ?? 0);
+            }
+
+            void OnVisibilityChanged(object sender, VisibilityChangedEventArgs args)
+            {
+                CompositionTarget.Rendered -= OnRendered;
+                fallback.Stop();
+                if (args.Visible)
+                {
+                    CompositionTarget.Rendered += OnRendered;
+                    fallback.Start();
+                }
+            }
+
+            void OnTimeout(object sender, object args)
+            {
+                if (window.Visible) Complete(-1);
+            }
+
+            void Complete(long renderedAt)
+            {
+                if (presentation.Task.IsCompleted) return;
+                CompositionTarget.Rendered -= OnRendered;
+                window.VisibilityChanged -= OnVisibilityChanged;
+                fallback.Stop();
+                fallback.Tick -= OnTimeout;
+                presentation.TrySetResult(renderedAt);
+            }
+
+            cancel = () => Complete(-1);
+            window.VisibilityChanged += OnVisibilityChanged;
+            fallback.Tick += OnTimeout;
+            if (window.Visible)
+            {
+                CompositionTarget.Rendered += OnRendered;
+                fallback.Start();
+            }
+            return presentation.Task;
         }
 
         private static void RemoveLiveRoomWindow(string liveRoomKey, int viewId)
@@ -244,6 +422,8 @@ namespace AllLive.UWP.Helper
 
         public static void ChangeTitle(string title, ILiveSite site = null)
         {
+            // The main shell owns this event. Separate views update their own title.
+            if (!CoreApplication.MainView.Dispatcher.HasThreadAccess) return;
             var logo = "ms-appx:///Assets/Square44x44Logo.png";
             if (site != null)
             {

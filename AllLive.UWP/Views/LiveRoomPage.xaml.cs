@@ -54,13 +54,13 @@ namespace AllLive.UWP.Views
     {
         readonly LiveRoomVM liveRoomVM;
         readonly SettingVM settingVM;
+        readonly bool isStandaloneView;
 
         FFmpegInteropX.FFmpegMediaSource interopMSS;
         MediaPlayer mediaPlayer;
         private bool initialRoomLoadQueued;
         private bool initialRoomLoadStarted;
         private bool isPlaybackViewVisible = true;
-        internal bool WaitForWindowPresentation { get; set; }
 
         DisplayRequest dispRequest;
         bool isDisplayRequestActive;
@@ -293,6 +293,7 @@ namespace AllLive.UWP.Views
 
         public LiveRoomPage()
         {
+            isStandaloneView = !CoreApplication.GetCurrentView().IsMain;
             this.InitializeComponent();
             // Text selection and list items can consume pointer/tap events. Observe
             // handled events too so double-clicking comment text still scrolls down.
@@ -342,7 +343,7 @@ namespace AllLive.UWP.Views
             }
 
             // 新窗口打开，调整UI
-            if (SettingHelper.GetValue(SettingHelper.NEW_WINDOW_LIVEROOM, true))
+            if (isStandaloneView)
             {
                 ApplicationView.GetForCurrentView().Consolidated += LiveRoomPage_Consolidated;
                 TitleBar.Visibility = Visibility.Visible;
@@ -401,16 +402,10 @@ namespace AllLive.UWP.Views
             }
         }
 
-        internal void NotifyWindowPresented()
-        {
-            WaitForWindowPresentation = false;
-            QueueInitialRoomLoad();
-        }
-
         private async void QueueInitialRoomLoad()
         {
             if (isPageClosing || initialRoomLoadQueued || initialRoomLoadStarted ||
-                WaitForWindowPresentation || !IsLoaded || !Window.Current.Visible || pageArgs == null) return;
+                !IsLoaded || !Window.Current.Visible || pageArgs == null) return;
             initialRoomLoadQueued = true;
             try
             {
@@ -418,8 +413,7 @@ namespace AllLive.UWP.Views
                 await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
                 {
                     initialRoomLoadQueued = false;
-                    if (isPageClosing || initialRoomLoadStarted || WaitForWindowPresentation ||
-                        !IsLoaded || !Window.Current.Visible) return;
+                    if (isPageClosing || initialRoomLoadStarted || !IsLoaded || !Window.Current.Visible) return;
                     initialRoomLoadStarted = true;
                     SetPlaybackViewVisible(true);
                     liveRoomVM.LoadData(pageArgs.Site, ((LiveRoomItem)pageArgs.Data).RoomID);
@@ -469,7 +463,7 @@ namespace AllLive.UWP.Views
         }
         private void HideTitleBar(bool hide)
         {
-            if (SettingHelper.GetValue(SettingHelper.NEW_WINDOW_LIVEROOM, true))
+            if (isStandaloneView)
             {
                 if (hide)
                 {
@@ -4695,7 +4689,8 @@ namespace AllLive.UWP.Views
 
             try
             {
-                if (Window.Current.Content is Frame frame && ReferenceEquals(frame.Content, this))
+                var frame = this.Frame ?? Window.Current.Content as Frame;
+                if (frame != null && ReferenceEquals(frame.Content, this))
                 {
                     frame.Content = null;
                     return;
@@ -4775,8 +4770,7 @@ namespace AllLive.UWP.Views
 
                 MessageCenter.ChangeTitle("", pageArgs.Site);
 
-                // The first layout already has the loading state, saved panel width and
-                // final title bar. Loaded/presentation starts requests after it is visible.
+                // Show the loading state before starting room requests from Loaded.
                 liveRoomVM.Loading = true;
                 ResetStallTipState();
 
