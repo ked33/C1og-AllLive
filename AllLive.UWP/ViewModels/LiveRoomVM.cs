@@ -666,13 +666,20 @@ namespace AllLive.UWP.ViewModels
             scTimer = null;
         }
 
+        internal static string FormatWindowTitle(string name, string title)
+        {
+            var parts = new[] { name, title }.Where(p => !string.IsNullOrWhiteSpace(p));
+            var value = string.Join(" - ", parts);
+            return string.IsNullOrWhiteSpace(value) ? "直播间" : value;
+        }
+
         private void SetWindowTitle()
         {
             if (!Windows.ApplicationModel.Core.CoreApplication.GetCurrentView().IsMain)
             {
                 // 新窗口标题：主播昵称 - 直播间标题（昵称在前，空值自动省略）
-                var parts = new[] { Name, Title }.Where(p => !string.IsNullOrWhiteSpace(p));
-                Windows.UI.ViewManagement.ApplicationView.GetForCurrentView().Title = string.Join(" - ", parts);
+                Windows.UI.ViewManagement.ApplicationView.GetForCurrentView().Title =
+                    FormatWindowTitle(Name, Title);
             }
         }
 

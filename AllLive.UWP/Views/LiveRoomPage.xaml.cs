@@ -346,7 +346,11 @@ namespace AllLive.UWP.Views
             if (isStandaloneView)
             {
                 ApplicationView.GetForCurrentView().Consolidated += LiveRoomPage_Consolidated;
-                TitleBar.Visibility = Visibility.Visible;
+                // Standalone rooms use the native title bar. Keep the in-page
+                // custom chrome collapsed so the system and XAML never both own it.
+                Grid.SetRow(GridContent, 0);
+                Grid.SetRowSpan(GridContent, 2);
+                TitleBarGrid.Visibility = Visibility.Collapsed;
                 ActualThemeChanged += LiveRoomPage_ActualThemeChanged;
             }
 
@@ -370,7 +374,6 @@ namespace AllLive.UWP.Views
 
         private void LiveRoomPage_Loaded(object sender, RoutedEventArgs e)
         {
-            AttachStandaloneTitleBar();
             SetPlaybackViewVisible(Window.Current.Visible);
             QueueInitialRoomLoad();
         }
@@ -453,52 +456,19 @@ namespace AllLive.UWP.Views
             }
         }
 
-     
-        private bool CanUpdateStandaloneTitleBar =>
-            isStandaloneView && !isPageClosing && IsLoaded && TitleBarGrid.Visibility == Visibility.Visible;
-
-        private void AttachStandaloneTitleBar()
-        {
-            if (!CanUpdateStandaloneTitleBar)
-            {
-                return;
-            }
-
-            CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar = true;
-            Window.Current.SetTitleBar(TitleBar);
-            UpdateStandaloneTitleBarColors();
-        }
-
         private void LiveRoomPage_ActualThemeChanged(FrameworkElement sender, object args)
         {
-            if (CanUpdateStandaloneTitleBar) UpdateStandaloneTitleBarColors();
-        }
-
-        private void UpdateStandaloneTitleBarColors()
-        {
-            TitleBarGrid.Background = new SolidColorBrush(App.UpdateTitleBarColors());
+            if (isStandaloneView && !isPageClosing)
+            {
+                App.UpdateTitleBarColors();
+            }
         }
 
         private void HideTitleBar(bool hide)
         {
-            if (isStandaloneView)
-            {
-                if (hide)
-                {
-                    Grid.SetRow(GridContent, 0);
-                    Grid.SetRowSpan(GridContent, 2);
-                    TitleBarGrid.Visibility = Visibility.Collapsed;
-                    Window.Current.SetTitleBar(null);
-                }
-                else
-                {
-                    Grid.SetRow(GridContent, 1);
-                    Grid.SetRowSpan(GridContent, 1);
-                    TitleBarGrid.Visibility = Visibility.Visible;
-                    AttachStandaloneTitleBar();
-                }
-            }
-            else
+            // Native title-bar visibility follows the ApplicationView presenter
+            // (full screen and compact overlay hide it automatically).
+            if (!isStandaloneView)
             {
                 MessageCenter.HideTitlebar(hide);
             }

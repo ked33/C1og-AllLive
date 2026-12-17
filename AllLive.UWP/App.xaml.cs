@@ -244,6 +244,9 @@ namespace AllLive.UWP
         // 永久持有（旧实例的订阅无法通过新实例的 -= 解除），反复调用会无限累积。
         private static UISettings titleBarUISettings;
         private static readonly object titleBarSettingsLock = new object();
+        private static readonly object titleBarViewsLock = new object();
+        private static readonly Dictionary<CoreWindow, CoreDispatcher> titleBarViews =
+            new Dictionary<CoreWindow, CoreDispatcher>();
 
         public static void SetTitleBar()
         {
@@ -252,6 +255,7 @@ namespace AllLive.UWP
 
         internal static Color UpdateTitleBarColors()
         {
+            UISettings settings;
             lock (titleBarSettingsLock)
             {
                 if (titleBarUISettings == null)
@@ -259,18 +263,76 @@ namespace AllLive.UWP
                     titleBarUISettings = new UISettings();
                     titleBarUISettings.ColorValuesChanged += TitleBarColorValuesChanged;
                 }
+                settings = titleBarUISettings;
             }
-            return ApplyTitleBarColors(titleBarUISettings);
+
+            var window = Window.Current?.CoreWindow;
+            if (window != null)
+            {
+                RegisterTitleBarWindow(window);
+            }
+            return ApplyTitleBarColors(settings);
         }
 
         private static void TitleBarColorValuesChanged(UISettings sender, object args)
         {
+            CoreDispatcher[] dispatchers;
+            lock (titleBarViewsLock)
+            {
+                dispatchers = titleBarViews.Values.ToArray();
+            }
+
+            foreach (var dispatcher in dispatchers)
+            {
+                try
+                {
+                    if (dispatcher.HasThreadAccess)
+                    {
+                        ApplyTitleBarColorsSafe(sender);
+                    }
+                    else
+                    {
+                        _ = dispatcher.TryRunAsync(CoreDispatcherPriority.Low,
+                            () => ApplyTitleBarColorsSafe(sender));
+                    }
+                }
+                catch
+                {
+                    // The view may have closed between copying the dispatchers and dispatching.
+                }
+            }
+        }
+
+        private static void RegisterTitleBarWindow(CoreWindow window)
+        {
+            lock (titleBarViewsLock)
+            {
+                if (!titleBarViews.ContainsKey(window))
+                {
+                    titleBarViews.Add(window, window.Dispatcher);
+                    window.Closed += TitleBarWindow_Closed;
+                }
+            }
+        }
+
+        private static void TitleBarWindow_Closed(CoreWindow sender, CoreWindowEventArgs args)
+        {
+            lock (titleBarViewsLock)
+            {
+                titleBarViews.Remove(sender);
+            }
+            sender.Closed -= TitleBarWindow_Closed;
+        }
+
+        private static void ApplyTitleBarColorsSafe(UISettings settings)
+        {
             try
             {
-                ApplyTitleBarColors(sender);
+                ApplyTitleBarColors(settings);
             }
             catch
             {
+                // A view can finish closing after its dispatcher receives the update.
             }
         }
 
@@ -287,7 +349,9 @@ namespace AllLive.UWP
                 ? ThemeHelper.GetTitleBarBackgroundColor() ?? Colors.Transparent
                 : GetLiveRoomTitleBarBackground(uISettings);
 
-            // 扩展到标题栏时，按钮区/标题区背景与主题主色对齐，去掉系统默认 #202020
+            // 主窗口扩展标题栏、直播间窗口保留原生标题栏，两者都使用同一套主题色。
+            titleBar.ForegroundColor = foreground;
+            titleBar.InactiveForegroundColor = foreground;
             titleBar.ButtonForegroundColor = foreground;
             titleBar.ButtonInactiveForegroundColor = foreground;
             titleBar.ButtonBackgroundColor = background;

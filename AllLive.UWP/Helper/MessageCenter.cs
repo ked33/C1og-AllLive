@@ -210,28 +210,28 @@ namespace AllLive.UWP.Helper
                         DouyinPauseToast.RegisterCurrentView();
                         registeredAt = clock?.ElapsedMilliseconds ?? -1;
                         frame = new Frame();
-                        loading = CreateLiveRoomLoading(data, out var titleBar);
+                        loading = CreateLiveRoomLoading();
                         root = new Grid();
+                        // Secondary UWP views keep the system title bar. XAML content
+                        // does not own the top 32px, so it cannot leave a white strip
+                        // behind while the new view's first XAML frame is pending.
+                        CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar = false;
                         ThemeHelper.Apply(root);
                         var chromeBrush = new SolidColorBrush(App.UpdateTitleBarColors());
                         root.Background = chromeBrush;
                         loading.Background = chromeBrush;
-                        titleBar.Background = chromeBrush;
                         root.Children.Add(frame);
                         root.Children.Add(loading);
                         if (!string.IsNullOrWhiteSpace(liveRoomKey))
                             OpenLiveRoomWindows[liveRoomKey] = newViewId;
-                        CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar = true;
-                        var appTitleBar = ApplicationView.GetForCurrentView().TitleBar;
-                        appTitleBar.BackgroundColor = chromeBrush.Color;
-                        appTitleBar.InactiveBackgroundColor = chromeBrush.Color;
-                        appTitleBar.ButtonBackgroundColor = chromeBrush.Color;
-                        appTitleBar.ButtonInactiveBackgroundColor = chromeBrush.Color;
-                        window.SetTitleBar(titleBar);
+                        ApplicationView.GetForCurrentView().Title = GetLiveRoomWindowTitle(data);
                         window.Content = root;
                         // TryShow can present the shell before its caller resumes.
                         firstFrame = WaitForLiveRoomFirstFrameAsync(window, root, clock, out stopWaitingForFirstFrame);
                         window.Activate();
+                        // Reapply after activation so the native title bar keeps the
+                        // resolved theme colors for the view's first visible frame.
+                        App.UpdateTitleBarColors();
                         activatedAt = clock?.ElapsedMilliseconds ?? -1;
                     })) return;
                 }
@@ -350,22 +350,17 @@ namespace AllLive.UWP.Helper
             return ran;
         }
 
-        private static Grid CreateLiveRoomLoading(object data, out Grid titleBar)
+        private static string GetLiveRoomWindowTitle(object data)
+        {
+            var room = (data as PageArgs)?.Data as LiveRoomItem;
+            return LiveRoomVM.FormatWindowTitle(room?.UserName, room?.Title);
+        }
+
+        private static Grid CreateLiveRoomLoading()
         {
             var colors = new UISettings();
             var background = new SolidColorBrush(App.GetLiveRoomTitleBarBackground(colors));
             var foreground = new SolidColorBrush(ThemeHelper.GetTitleBarButtonForeground(colors.GetColorValue(UIColorType.Foreground)));
-            var room = (data as PageArgs)?.Data as LiveRoomItem;
-            titleBar = new Grid { Height = 32, VerticalAlignment = VerticalAlignment.Top, Background = background };
-            titleBar.Children.Add(new TextBlock
-            {
-                Text = string.IsNullOrWhiteSpace(room?.UserName) ? "直播间" : room.UserName,
-                Margin = new Thickness(12, 0, 144, 0),
-                FontSize = 12,
-                Foreground = foreground,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            });
             var indicator = new StackPanel
             {
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -383,7 +378,6 @@ namespace AllLive.UWP.Helper
             });
             var loading = new Grid { Background = background };
             loading.Children.Add(indicator);
-            loading.Children.Add(titleBar);
             return loading;
         }
 
