@@ -221,12 +221,12 @@ namespace AllLive.UWP.Helper
                         root.Children.Add(loading);
                         if (!string.IsNullOrWhiteSpace(liveRoomKey))
                             OpenLiveRoomWindows[liveRoomKey] = newViewId;
-                        var coreTitleBar = CoreApplication.GetCurrentView().TitleBar;
-                        coreTitleBar.ExtendViewIntoTitleBar = true;
-                        coreTitleBar.BackgroundColor = chromeBrush.Color;
-                        coreTitleBar.InactiveBackgroundColor = chromeBrush.Color;
-                        coreTitleBar.ButtonBackgroundColor = chromeBrush.Color;
-                        coreTitleBar.ButtonInactiveBackgroundColor = chromeBrush.Color;
+                        CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar = true;
+                        var appTitleBar = ApplicationView.GetForCurrentView().TitleBar;
+                        appTitleBar.BackgroundColor = chromeBrush.Color;
+                        appTitleBar.InactiveBackgroundColor = chromeBrush.Color;
+                        appTitleBar.ButtonBackgroundColor = chromeBrush.Color;
+                        appTitleBar.ButtonInactiveBackgroundColor = chromeBrush.Color;
                         window.SetTitleBar(titleBar);
                         window.Content = root;
                         // TryShow can present the shell before its caller resumes.
