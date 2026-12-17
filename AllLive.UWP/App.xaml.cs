@@ -141,26 +141,53 @@ namespace AllLive.UWP
         /// 将在启动应用程序以打开特定文件等情况下使用。
         /// </summary>
         /// <param name="e">有关启动请求和过程的详细信息。</param>
-        protected async override void OnLaunched(LaunchActivatedEventArgs e)
+        private static Task startupInitialization;
+
+        private static Task EnsureStartupInitializationAsync()
         {
-            var launchTiming = LogHelper.Enabled ? System.Diagnostics.Stopwatch.StartNew() : null;
-            LocalServiceManager.Initialize();
-            //初始化数据库
-            await DatabaseHelper.InitializeDatabase();
-            await ApplyDouyinCookieSettingAsync();
-            await DouyuAccount.InitializeAsync();
+            return startupInitialization ?? (startupInitialization = InitializeStartupAsync());
+        }
+
+        private static async Task InitializeStartupAsync()
+        {
+            // Keep the first frame independent from storage and account I/O.
+            await Task.WhenAll(
+                DatabaseHelper.InitializeDatabase(),
+                ApplyDouyinCookieSettingAsync(),
+                DouyuAccount.InitializeAsync());
             _ = DouyuAccount.RefreshAsync();
-            //初始化弹幕DPI
             NSDanmaku.Controls.Danmaku.InitDanmakuDpi();
             if (Utils.IsXbox)
             {
-                //bool result = Windows.UI.ViewManagement.ApplicationViewScaling.TrySetDisableLayoutScaling(true);
                 Windows.UI.ViewManagement.ApplicationView.GetForCurrentView().SetDesiredBoundsMode(Windows.UI.ViewManagement.ApplicationViewBoundsMode.UseCoreWindow);
                 App.Current.Resources["GridViewDesiredWidth"] = 200.0;
                 App.Current.Resources["GridViewItemHeight"] = 148.0;
             }
+        }
 
+        private static Grid CreateStartupShell()
+        {
+            var shell = new Grid
+            {
+                Background = new SolidColorBrush(ThemeHelper.GetTitleBarBackgroundColor() ?? Colors.Transparent)
+            };
+            shell.Children.Add(new Image
+            {
+                Width = 96,
+                Height = 96,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Stretch = Stretch.Uniform,
+                Source = new Windows.UI.Xaml.Media.Imaging.BitmapImage(
+                    new Uri("ms-appx:///Assets/Square44x44Logo.scale-400.png"))
+            });
+            return shell;
+        }
 
+        protected async override void OnLaunched(LaunchActivatedEventArgs e)
+        {
+            var launchTiming = LogHelper.Enabled ? System.Diagnostics.Stopwatch.StartNew() : null;
+            LocalServiceManager.Initialize();
             Frame rootFrame = Window.Current.Content as Frame;
 
             // 不要在窗口已包含内容时重复应用程序初始化，
@@ -185,13 +212,21 @@ namespace AllLive.UWP
             {
                 if (rootFrame.Content == null)
                 {
-                    // 当导航堆栈尚未还原时，导航到第一页，
-                    // 并通过将所需信息作为导航参数传入来配置
-                    // 参数
+                    rootFrame.Content = CreateStartupShell();
+                    ThemeHelper.Apply(rootFrame);
+                    Window.Current.Activate();
+                    await EnsureStartupInitializationAsync();
                     rootFrame.Navigate(typeof(BaseFramePage), e.Arguments);
                 }
-                // 确保当前窗口处于活动状态
-                Window.Current.Activate();
+                else
+                {
+                    await EnsureStartupInitializationAsync();
+                    Window.Current.Activate();
+                }
+            }
+            else
+            {
+                await EnsureStartupInitializationAsync();
             }
 
             ThemeHelper.Apply(rootFrame);
