@@ -1,6 +1,6 @@
 {
-	"version": "2.3.88",
-	"versionCode": 20388,
-	"message": "修复直播间新窗口首次显示时顶部闪现白色背景的问题。",
+	"version": "2.3.89",
+	"versionCode": 20389,
+	"message": "修复直播间窗口首次激活时标题栏颜色闪烁的问题。",
 	"url": "ms-windows-store://pdp?productid=9N1TWG2G84VD"
 }

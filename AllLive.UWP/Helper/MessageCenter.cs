@@ -211,15 +211,24 @@ namespace AllLive.UWP.Helper
                         registeredAt = clock?.ElapsedMilliseconds ?? -1;
                         frame = new Frame();
                         loading = CreateLiveRoomLoading(data, out var titleBar);
-                        root = new Grid { Background = loading.Background };
+                        root = new Grid();
+                        ThemeHelper.Apply(root);
+                        var chromeBrush = new SolidColorBrush(App.UpdateTitleBarColors());
+                        root.Background = chromeBrush;
+                        loading.Background = chromeBrush;
+                        titleBar.Background = chromeBrush;
                         root.Children.Add(frame);
                         root.Children.Add(loading);
                         if (!string.IsNullOrWhiteSpace(liveRoomKey))
                             OpenLiveRoomWindows[liveRoomKey] = newViewId;
-                        window.Content = root;
-                        CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar = true;
+                        var coreTitleBar = CoreApplication.GetCurrentView().TitleBar;
+                        coreTitleBar.ExtendViewIntoTitleBar = true;
+                        coreTitleBar.BackgroundColor = chromeBrush.Color;
+                        coreTitleBar.InactiveBackgroundColor = chromeBrush.Color;
+                        coreTitleBar.ButtonBackgroundColor = chromeBrush.Color;
+                        coreTitleBar.ButtonInactiveBackgroundColor = chromeBrush.Color;
                         window.SetTitleBar(titleBar);
-                        ThemeHelper.Apply(root);
+                        window.Content = root;
                         // TryShow can present the shell before its caller resumes.
                         firstFrame = WaitForLiveRoomFirstFrameAsync(window, root, clock, out stopWaitingForFirstFrame);
                         window.Activate();
