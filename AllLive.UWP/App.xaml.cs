@@ -212,6 +212,11 @@ namespace AllLive.UWP
 
         public static void SetTitleBar()
         {
+            UpdateTitleBarColors();
+        }
+
+        internal static Color UpdateTitleBarColors()
+        {
             lock (titleBarSettingsLock)
             {
                 if (titleBarUISettings == null)
@@ -220,7 +225,7 @@ namespace AllLive.UWP
                     titleBarUISettings.ColorValuesChanged += TitleBarColorValuesChanged;
                 }
             }
-            ApplyTitleBarColors(titleBarUISettings);
+            return ApplyTitleBarColors(titleBarUISettings);
         }
 
         private static void TitleBarColorValuesChanged(UISettings sender, object args)
@@ -234,19 +239,27 @@ namespace AllLive.UWP
             }
         }
 
-        private static void ApplyTitleBarColors(UISettings uISettings)
+        internal static Color GetLiveRoomTitleBarBackground(UISettings systemColors)
+        {
+            return ThemeHelper.GetTitleBarBackgroundColor() ?? systemColors.GetColorValue(UIColorType.Background);
+        }
+
+        private static Color ApplyTitleBarColors(UISettings uISettings)
         {
             ApplicationViewTitleBar titleBar = ApplicationView.GetForCurrentView().TitleBar;
             var foreground = ThemeHelper.GetTitleBarButtonForeground(uISettings.GetColorValue(UIColorType.Foreground));
-            var background = ThemeHelper.GetTitleBarBackgroundColor();
+            var background = CoreApplication.GetCurrentView().IsMain
+                ? ThemeHelper.GetTitleBarBackgroundColor() ?? Colors.Transparent
+                : GetLiveRoomTitleBarBackground(uISettings);
 
             // 扩展到标题栏时，按钮区/标题区背景与主题主色对齐，去掉系统默认 #202020
             titleBar.ButtonForegroundColor = foreground;
             titleBar.ButtonInactiveForegroundColor = foreground;
-            titleBar.ButtonBackgroundColor = background ?? Colors.Transparent;
-            titleBar.ButtonInactiveBackgroundColor = background ?? Colors.Transparent;
-            titleBar.BackgroundColor = background ?? Colors.Transparent;
-            titleBar.InactiveBackgroundColor = background ?? Colors.Transparent;
+            titleBar.ButtonBackgroundColor = background;
+            titleBar.ButtonInactiveBackgroundColor = background;
+            titleBar.BackgroundColor = background;
+            titleBar.InactiveBackgroundColor = background;
+            return background;
         }
 
 

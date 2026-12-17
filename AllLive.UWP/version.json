@@ -1,6 +1,6 @@
 {
-	"version": "2.3.86",
-	"versionCode": 20386,
-	"message": "优化直播间新窗口打开速度，先显示加载界面，再初始化播放页。",
+	"version": "2.3.87",
+	"versionCode": 20387,
+	"message": "修复深色主题下直播间新窗口顶部出现白条的问题。",
 	"url": "ms-windows-store://pdp?productid=9N1TWG2G84VD"
 }

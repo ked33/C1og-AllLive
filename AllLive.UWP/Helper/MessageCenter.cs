@@ -214,12 +214,12 @@ namespace AllLive.UWP.Helper
                         root = new Grid();
                         root.Children.Add(frame);
                         root.Children.Add(loading);
-                        ThemeHelper.Apply(root);
                         if (!string.IsNullOrWhiteSpace(liveRoomKey))
                             OpenLiveRoomWindows[liveRoomKey] = newViewId;
                         window.Content = root;
                         CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar = true;
                         window.SetTitleBar(titleBar);
+                        ThemeHelper.Apply(root);
                         // TryShow can present the shell before its caller resumes.
                         firstFrame = WaitForLiveRoomFirstFrameAsync(window, root, clock, out stopWaitingForFirstFrame);
                         window.Activate();
@@ -258,10 +258,25 @@ namespace AllLive.UWP.Helper
 
                         renderedAt = rendered;
                         navigatingAt = clock?.ElapsedMilliseconds ?? -1;
-                        if (!frame.Navigate(typeof(LiveRoomPage), data, new SuppressNavigationTransitionInfo()))
+                        if (!frame.Navigate(typeof(LiveRoomPage), data, new SuppressNavigationTransitionInfo()) ||
+                            !(frame.Content is LiveRoomPage room))
                             throw new InvalidOperationException("Live room navigation failed.");
-                        root.Children.Remove(loading);
-                        loading = null;
+                        // The page registers its attached title bar in Loaded. Keep the
+                        // loading bar attached until the page can take over the drag area.
+                        void RemoveLoading()
+                        {
+                            root.Children.Remove(loading);
+                            loading = null;
+                        }
+
+                        void OnRoomLoaded(object sender, RoutedEventArgs args)
+                        {
+                            room.Loaded -= OnRoomLoaded;
+                            RemoveLoading();
+                        }
+
+                        if (room.IsLoaded) RemoveLoading();
+                        else room.Loaded += OnRoomLoaded;
                         readyAt = clock?.ElapsedMilliseconds ?? -1;
                         pageReady = true;
                     })) return;
@@ -329,7 +344,7 @@ namespace AllLive.UWP.Helper
         private static Grid CreateLiveRoomLoading(object data, out Grid titleBar)
         {
             var colors = new UISettings();
-            var background = new SolidColorBrush(ThemeHelper.GetTitleBarBackgroundColor() ?? colors.GetColorValue(UIColorType.Background));
+            var background = new SolidColorBrush(App.GetLiveRoomTitleBarBackground(colors));
             var foreground = new SolidColorBrush(ThemeHelper.GetTitleBarButtonForeground(colors.GetColorValue(UIColorType.Foreground)));
             var room = (data as PageArgs)?.Data as LiveRoomItem;
             titleBar = new Grid { Height = 32, VerticalAlignment = VerticalAlignment.Top, Background = background };

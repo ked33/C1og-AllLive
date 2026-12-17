@@ -347,10 +347,7 @@ namespace AllLive.UWP.Views
             {
                 ApplicationView.GetForCurrentView().Consolidated += LiveRoomPage_Consolidated;
                 TitleBar.Visibility = Visibility.Visible;
-                // 自定义标题栏
-                CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar = true;
-                Window.Current.SetTitleBar(TitleBar);
-                SetTitleBarColor();
+                ActualThemeChanged += LiveRoomPage_ActualThemeChanged;
             }
 
         }
@@ -373,6 +370,7 @@ namespace AllLive.UWP.Views
 
         private void LiveRoomPage_Loaded(object sender, RoutedEventArgs e)
         {
+            AttachStandaloneTitleBar();
             SetPlaybackViewVisible(Window.Current.Visible);
             QueueInitialRoomLoad();
         }
@@ -456,11 +454,31 @@ namespace AllLive.UWP.Views
         }
 
      
-        private void SetTitleBarColor()
+        private bool CanUpdateStandaloneTitleBar =>
+            isStandaloneView && !isPageClosing && IsLoaded && TitleBarGrid.Visibility == Visibility.Visible;
+
+        private void AttachStandaloneTitleBar()
         {
-            // 与主窗口一致，使用 ThemeHelper 计算的前景/背景（含自定义主题）
-            App.SetTitleBar();
+            if (!CanUpdateStandaloneTitleBar)
+            {
+                return;
+            }
+
+            CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar = true;
+            Window.Current.SetTitleBar(TitleBar);
+            UpdateStandaloneTitleBarColors();
         }
+
+        private void LiveRoomPage_ActualThemeChanged(FrameworkElement sender, object args)
+        {
+            if (CanUpdateStandaloneTitleBar) UpdateStandaloneTitleBarColors();
+        }
+
+        private void UpdateStandaloneTitleBarColors()
+        {
+            TitleBarGrid.Background = new SolidColorBrush(App.UpdateTitleBarColors());
+        }
+
         private void HideTitleBar(bool hide)
         {
             if (isStandaloneView)
@@ -477,7 +495,7 @@ namespace AllLive.UWP.Views
                     Grid.SetRow(GridContent, 1);
                     Grid.SetRowSpan(GridContent, 1);
                     TitleBarGrid.Visibility = Visibility.Visible;
-                    Window.Current.SetTitleBar(TitleBar);
+                    AttachStandaloneTitleBar();
                 }
             }
             else
@@ -4559,6 +4577,7 @@ namespace AllLive.UWP.Views
             liveRoomCleaned = true;
             isPageClosing = true;
             Loaded -= LiveRoomPage_Loaded;
+            ActualThemeChanged -= LiveRoomPage_ActualThemeChanged;
             Window.Current.VisibilityChanged -= LiveRoomPage_VisibilityChanged;
             desktopWindowController?.Dispose();
             desktopWindowController = null;
