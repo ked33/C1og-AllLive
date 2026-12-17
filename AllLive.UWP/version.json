@@ -1,6 +1,6 @@
 {
-	"version": "2.3.90",
-	"versionCode": 20390,
-	"message": "优化冷启动首帧，先显示主题 Logo 再完成后台初始化。",
+	"version": "2.3.91",
+	"versionCode": 20391,
+	"message": "修复直播间新窗口顶部白条，安装完成后自动打开应用。",
 	"url": "ms-windows-store://pdp?productid=9N1TWG2G84VD"
 }

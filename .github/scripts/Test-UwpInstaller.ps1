@@ -41,16 +41,16 @@ try {
     # Isolated runspaces shadow every mutating Windows command. No actual
     # certificate import, elevation, application shutdown or AppX registration.
     $scenarios = @(
-        @{ Name = 'fresh'; Installed = ''; Framework = $false; Trusted = $false; Cancel = $false; FailInstall = $false; ExpectedExit = 0; ExpectedInstall = 1; ExpectedElevation = 1; ExpectedDependencies = 1 }
-        @{ Name = 'upgrade'; Installed = '2.3.81.0'; Framework = $true; Trusted = $true; Cancel = $false; FailInstall = $false; ExpectedExit = 0; ExpectedInstall = 1; ExpectedElevation = 0; ExpectedDependencies = 0 }
-        @{ Name = 'same'; Installed = '2.3.82.0'; Framework = $true; Trusted = $true; Cancel = $false; FailInstall = $false; ExpectedExit = 0; ExpectedInstall = 0; ExpectedElevation = 0; ExpectedDependencies = 0 }
-        @{ Name = 'newer'; Installed = '2.3.83.0'; Framework = $true; Trusted = $true; Cancel = $false; FailInstall = $false; ExpectedExit = 0; ExpectedInstall = 0; ExpectedElevation = 0; ExpectedDependencies = 0 }
-        @{ Name = 'cancel'; Installed = ''; Framework = $false; Trusted = $false; Cancel = $true; FailInstall = $false; ExpectedExit = 1; ExpectedInstall = 0; ExpectedElevation = 1; ExpectedDependencies = 0 }
-        @{ Name = 'appx failure'; Installed = ''; Framework = $false; Trusted = $true; Cancel = $false; FailInstall = $true; ExpectedExit = 1; ExpectedInstall = 1; ExpectedElevation = 0; ExpectedDependencies = 1 }
-        @{ Name = 'no dependencies update'; Installed = '2.3.81.0'; Framework = $true; Trusted = $true; Cancel = $false; FailInstall = $false; ExpectedExit = 0; ExpectedInstall = 1; ExpectedElevation = 0; ExpectedDependencies = 0 }
-        @{ Name = 'no dependencies fresh'; Installed = ''; Framework = $false; Trusted = $true; Cancel = $false; FailInstall = $true; ExpectedExit = 1; ExpectedInstall = 1; ExpectedElevation = 0; ExpectedDependencies = 0 }
-        @{ Name = 'missing certificate'; Installed = ''; Framework = $false; Trusted = $false; Cancel = $false; FailInstall = $false; ExpectedExit = 1; ExpectedInstall = 0; ExpectedElevation = 0; ExpectedDependencies = 0 }
-        @{ Name = 'ambiguous bundles'; Installed = ''; Framework = $false; Trusted = $false; Cancel = $false; FailInstall = $false; ExpectedExit = 1; ExpectedInstall = 0; ExpectedElevation = 0; ExpectedDependencies = 0 }
+        @{ Name = 'fresh'; Installed = ''; Framework = $false; Trusted = $false; Cancel = $false; FailInstall = $false; ExpectedExit = 0; ExpectedInstall = 1; ExpectedElevation = 1; ExpectedDependencies = 1; ExpectedLaunch = 1 }
+        @{ Name = 'upgrade'; Installed = '2.3.81.0'; Framework = $true; Trusted = $true; Cancel = $false; FailInstall = $false; ExpectedExit = 0; ExpectedInstall = 1; ExpectedElevation = 0; ExpectedDependencies = 0; ExpectedLaunch = 1 }
+        @{ Name = 'same'; Installed = '2.3.82.0'; Framework = $true; Trusted = $true; Cancel = $false; FailInstall = $false; ExpectedExit = 0; ExpectedInstall = 0; ExpectedElevation = 0; ExpectedDependencies = 0; ExpectedLaunch = 1 }
+        @{ Name = 'newer'; Installed = '2.3.83.0'; Framework = $true; Trusted = $true; Cancel = $false; FailInstall = $false; ExpectedExit = 0; ExpectedInstall = 0; ExpectedElevation = 0; ExpectedDependencies = 0; ExpectedLaunch = 1 }
+        @{ Name = 'cancel'; Installed = ''; Framework = $false; Trusted = $false; Cancel = $true; FailInstall = $false; ExpectedExit = 1; ExpectedInstall = 0; ExpectedElevation = 1; ExpectedDependencies = 0; ExpectedLaunch = 0 }
+        @{ Name = 'appx failure'; Installed = ''; Framework = $false; Trusted = $true; Cancel = $false; FailInstall = $true; ExpectedExit = 1; ExpectedInstall = 1; ExpectedElevation = 0; ExpectedDependencies = 1; ExpectedLaunch = 0 }
+        @{ Name = 'no dependencies update'; Installed = '2.3.81.0'; Framework = $true; Trusted = $true; Cancel = $false; FailInstall = $false; ExpectedExit = 0; ExpectedInstall = 1; ExpectedElevation = 0; ExpectedDependencies = 0; ExpectedLaunch = 1 }
+        @{ Name = 'no dependencies fresh'; Installed = ''; Framework = $false; Trusted = $true; Cancel = $false; FailInstall = $true; ExpectedExit = 1; ExpectedInstall = 1; ExpectedElevation = 0; ExpectedDependencies = 0; ExpectedLaunch = 0 }
+        @{ Name = 'missing certificate'; Installed = ''; Framework = $false; Trusted = $false; Cancel = $false; FailInstall = $false; ExpectedExit = 1; ExpectedInstall = 0; ExpectedElevation = 0; ExpectedDependencies = 0; ExpectedLaunch = 0 }
+        @{ Name = 'ambiguous bundles'; Installed = ''; Framework = $false; Trusted = $false; Cancel = $false; FailInstall = $false; ExpectedExit = 1; ExpectedInstall = 0; ExpectedElevation = 0; ExpectedDependencies = 0; ExpectedLaunch = 0 }
     )
     foreach ($scenario in $scenarios) {
         $extraBundle = Join-Path $fixture 'AllLive.UWP_duplicate_x64.msixbundle'
@@ -64,6 +64,7 @@ try {
                 $global:InstallCount = 0
                 $global:ElevationCount = 0
                 $global:DependencyCount = 0
+                $global:LaunchCount = 0
                 $global:PauseCount = 0
                 function global:Read-Host { param($Prompt); $global:PauseCount++; return "" }
                 function global:Test-Path {
@@ -76,6 +77,12 @@ try {
                 }
                 function global:Start-Process {
                     param($FilePath, $Verb, $WindowStyle, $ArgumentList, [switch]$Wait, [switch]$PassThru)
+                    if ([IO.Path]::GetFileName($FilePath) -eq 'explorer.exe') {
+                        $global:LaunchCount++
+                        $expected = 'shell:AppsFolder\5421.24244EC421563_a5x6jjv384fej!App'
+                        if ($ArgumentList -ne $expected) { throw 'Incorrect AllLive launch target.' }
+                        return
+                    }
                     $global:ElevationCount++
                     if ($Verb -ne 'RunAs' -or $WindowStyle -ne 'Hidden' -or [IO.Path]::GetFileName($FilePath) -ne 'certutil.exe') { throw 'Wrong elevated operation.' }
                     if ($ArgumentList -ne ('-addstore TrustedPeople "' + (Join-Path (Split-Path -LiteralPath $Installer) 'AllLive.cer') + '"')) { throw 'Certificate path quoting failed.' }
@@ -89,7 +96,7 @@ try {
                     }
                     if ($Name -eq '5421.24244EC421563') {
                         $version = if ($global:InstallCount -gt 0) { '2.3.82.0' } else { $global:Case.Installed }
-                        if ($version) { return [pscustomobject]@{ Publisher = 'CN=AllLive Installer Test'; Version = $version } }
+                        if ($version) { return [pscustomobject]@{ Publisher = 'CN=AllLive Installer Test'; Version = $version; PackageFamilyName = '5421.24244EC421563_a5x6jjv384fej' } }
                     }
                 }
                 function global:Add-AppxPackage {
@@ -100,13 +107,14 @@ try {
                     if ($global:Case.FailInstall) { throw 'Simulated AppX installation failure.' }
                 }
                 & $Installer
-                [pscustomobject]@{ ExitCode = $LASTEXITCODE; Installs = $global:InstallCount; Elevations = $global:ElevationCount; Dependencies = $global:DependencyCount; Pauses = $global:PauseCount }
+                [pscustomobject]@{ ExitCode = $LASTEXITCODE; Installs = $global:InstallCount; Elevations = $global:ElevationCount; Dependencies = $global:DependencyCount; Launches = $global:LaunchCount; Pauses = $global:PauseCount }
             }).AddArgument($installer).AddArgument($scenario)
             $results = @($runner.Invoke())
             if ($runner.Streams.Error.Count -gt 0 -or $runner.InvocationStateInfo.State -ne 'Completed') { throw ("Runspace error: " + $runner.InvocationStateInfo.State + " / " + $runner.InvocationStateInfo.Reason + " / result=" + ($results | ConvertTo-Json -Compress) + " / info=" + ($runner.Streams.Information -join "`n") + " / " + ($runner.Streams.Error -join "`n")) }
             $result = $results[-1]
             if ($result.ExitCode -ne $scenario.ExpectedExit -or $result.Installs -ne $scenario.ExpectedInstall -or
-                $result.Elevations -ne $scenario.ExpectedElevation -or $result.Dependencies -ne $scenario.ExpectedDependencies -or $result.Pauses -ne 1) {
+                $result.Elevations -ne $scenario.ExpectedElevation -or $result.Dependencies -ne $scenario.ExpectedDependencies -or
+                $result.Launches -ne $scenario.ExpectedLaunch -or $result.Pauses -ne 1) {
                 throw ('Installer scenario {0} failed: {1}; output: {2}' -f $scenario.Name, ($result | ConvertTo-Json -Compress), ($runner.Streams.Information -join "`n"))
             }
             if ($scenario.Name -like 'no dependencies*') {
@@ -163,7 +171,7 @@ try {
             }
         } finally { $process.Dispose() }
     }
-    Write-Output 'PASS: installer first install/update, version checks, dependency selection, UAC cancellation, failure paths, special paths, missing-dependency guidance and separate artifacts (mocked Windows mutations).'
+    Write-Output 'PASS: installer first install/update, version checks, dependency selection, UAC cancellation, auto-launch, failure paths, special paths, missing-dependency guidance and separate artifacts (mocked Windows mutations).'
 } finally {
     $resolvedFixture = [IO.Path]::GetFullPath($fixture)
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'

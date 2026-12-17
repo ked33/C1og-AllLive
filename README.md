@@ -55,7 +55,7 @@
 1. 将 `AllLive-UWP-Packages` 的三个文件完整解压到同一目录，右键 `Install-AllLive.ps1` →“使用 PowerShell 运行”（Windows 11 可能需先点“显示更多选项”）。无需安装 PowerShell 7；从 PowerShell 7 启动也会自动交给 Windows 自带 PowerShell 5.1 执行。
 2. 缺少本地依赖文件时，脚本会提示从同次 Actions 构建下载 `AllLive-UWP-Dependencies-x64`。把其中的 `x64/` 目录解压到脚本旁，或放到 `Dependencies/x64/`，重新运行即可自动安装依赖。系统已安装所需依赖时可直接继续更新，无需重复下载。
 3. 需要导入证书时确认管理员授权。脚本将证书导入“本地计算机 → 受信任的人”，随后自动为当前用户安装或更新 AllLive。更新会关闭正在运行的 AllLive 窗口，无需先卸载，已有设置和收藏保留。
-4. 出现 `[OK] AllLive ... installed.` 即完成；同版本或已装更高版本会跳过，不会降级。结束时按回车关闭，失败时可查看具体错误；取消证书授权会停止后续安装。也可手动导入证书、双击 `.msixbundle`。
+4. 出现 `[OK] AllLive ... installed.` 即完成；同版本或已装更高版本会跳过安装，不会降级。安装流程结束后会自动打开 AllLive，若启动失败，可按提示从开始菜单打开。结束时按回车关闭，失败时可查看具体错误；取消证书授权会停止后续安装。也可手动导入证书、双击 `.msixbundle`。
 
 如执行策略阻止运行，可在解压目录打开终端，执行以下命令（仅本次进程绕过策略，不修改系统设置）：
 
@@ -63,7 +63,7 @@
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-AllLive.ps1
 ```
 
-需要跳过结束暂停时追加 `-NoPause`。如需手动补装依赖，可在依赖产物的解压目录打开 PowerShell，执行：
+需要跳过结束暂停时追加 `-NoPause`。自动启动不受该开关影响。如需手动补装依赖，可在依赖产物的解压目录打开 PowerShell，执行：
 
 ```powershell
 Get-ChildItem -LiteralPath './x64' -Filter '*.appx' -File | ForEach-Object { Add-AppxPackage -Path $_.FullName -ErrorAction Stop }

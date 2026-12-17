@@ -16,6 +16,26 @@ if ($PSVersionTable.PSEdition -ne 'Desktop' -or ([Environment]::Is64BitOperating
     exit $LASTEXITCODE
 }
 
+function Start-AllLive {
+    param([string]$PackageFamilyName)
+
+    if ([string]::IsNullOrWhiteSpace($PackageFamilyName)) {
+        Write-Host '[WARN] AllLive is ready, but its package family name is unavailable; open it from the Start menu.'
+        return
+    }
+
+    try {
+        # Application Id is "App" in AllLive.UWP/Package.appxmanifest.
+        $appUserModelId = $PackageFamilyName + '!App'
+        $explorer = Join-Path $env:SystemRoot 'explorer.exe'
+        Start-Process -FilePath $explorer -ArgumentList ('shell:AppsFolder\' + $appUserModelId)
+        Write-Host '[OK] AllLive opened.'
+    } catch {
+        Write-Host ('[WARN] AllLive is ready, but could not open automatically: ' + $_.Exception.Message) -ForegroundColor Yellow
+        Write-Host 'Open AllLive from the Start menu.'
+    }
+}
+
 try {
     $certificatePath = Join-Path $PSScriptRoot 'AllLive.cer'
     if (-not (Test-Path -LiteralPath $certificatePath -PathType Leaf)) {
@@ -76,6 +96,7 @@ try {
         Sort-Object { [version]$_.Version } -Descending)
     if ($installed.Count -gt 0 -and [version]$installed[0].Version -ge $version) {
         Write-Host ('[OK] AllLive {0} is already installed. This package is {1}; no downgrade is needed.' -f $installed[0].Version, $version)
+        Start-AllLive -PackageFamilyName $installed[0].PackageFamilyName
         exit 0
     }
 
@@ -104,7 +125,9 @@ try {
     Add-AppxPackage @parameters
     $verified = @(Get-AppxPackage -Name $name | Where-Object { $_.Publisher -eq $publisher -and [version]$_.Version -ge $version })
     if ($verified.Count -eq 0) { throw 'Installation finished but the expected AllLive version was not registered for this user.' }
-    Write-Host ('[OK] AllLive {0} installed. Open AllLive from the Start menu.' -f $version)
+    Write-Host ('[OK] AllLive {0} installed.' -f $version)
+    $launchPackage = @($verified | Sort-Object { [version]$_.Version } -Descending)[0]
+    Start-AllLive -PackageFamilyName $launchPackage.PackageFamilyName
     exit 0
 } catch {
     Write-Host ('[ERROR] ' + $_.Exception.Message) -ForegroundColor Red
