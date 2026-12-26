@@ -1,6 +1,6 @@
 {
-	"version": "2.3.93",
-	"versionCode": 20393,
-	"message": "优化桌面端直播间新窗口显示速度，增加慢开提示和超时保护。",
+	"version": "2.3.94",
+	"versionCode": 20394,
+	"message": "修复启用新窗口播放后主界面被直播间替换的问题，保留慢开提示和超时保护。",
 	"url": "https://github.com/ked33/C1og-AllLive/actions"
 }

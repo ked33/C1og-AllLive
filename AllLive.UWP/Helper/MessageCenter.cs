@@ -91,31 +91,7 @@ namespace AllLive.UWP.Helper
                 return;
             }
 
-            //if (SettingHelper.GetValue(SettingHelper.NEW_WINDOW_LIVEROOM, false))
-            //{
-            //    CoreApplicationView newView = CoreApplication.CreateNewView();
-            //    int newViewId = 0;
-            //    await newView.Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
-            //    {
-            //        Frame frame = new Frame();
-            //        frame.Navigate(typeof(LiveRoomPage), arg);
-            //        Window.Current.Content = frame;
-            //        Window.Current.Activate();
-            //        newViewId = ApplicationView.GetForCurrentView().Id;
-            //        ApplicationView.GetForCurrentView().Consolidated += (sender, args) =>
-            //        {
-            //            frame.Navigate(typeof(BlankPage));
-            //            CoreWindow.GetForCurrentThread().Close();
-            //        };
-            //    });
-            //    bool viewShown = await ApplicationViewSwitcher.TryShowAsStandaloneAsync(newViewId);
-            //}
-            //else
-            //{
-                NavigatePage(typeof(LiveRoomPage), arg);
-                //(Window.Current.Content as Frame).Navigate(typeof(LiveRoomPage), arg);
-           // }
-
+            NavigatePage(typeof(LiveRoomPage), arg);
         }
 
         public async static void NavigatePage(Type page, object data)
@@ -137,8 +113,6 @@ namespace AllLive.UWP.Helper
             long reservedAt = -1, createdAt = -1, dispatcherAt = -1, registeredAt = -1, activatedAt = -1;
             long renderedAt = -1, navigatingAt = -1, readyAt = -1;
             var presentation = new LiveRoomPresentation(clock);
-            Task<bool> switching = null;
-            Task slowPresentation = null;
             var outcome = "closed";
             var holdsOpeningClaim = true;
             CoreApplicationView newView = null;
@@ -158,19 +132,15 @@ namespace AllLive.UWP.Helper
                     outcome = "reuse";
                     newViewId = existingViewId;
                     if (existingViewId == ApplicationView.GetForCurrentView().Id) return;
-                    try
-                    {
-                        if (await ApplicationViewSwitcher.TryShowAsStandaloneAsync(existingViewId)) return;
-                    }
-                    catch (Exception ex)
-                    {
-                        LogHelper.LogDebug(() => "[Window] Existing view unavailable: " + ex.GetType().Name);
-                    }
+                    var restored = await LiveRoomPresentation.RestoreStandaloneAsync(token =>
+                        ApplicationViewSwitcher.TryShowAsStandaloneAsync(existingViewId).AsTask(token),
+                        LiveRoomPresentation.ShowTimeout);
+                    if (restored == LiveRoomPresentation.Result.Restored) return;
                     if (OpenLiveRoomWindows.TryGetValue(liveRoomKey, out var registeredViewId) &&
                         registeredViewId == existingViewId)
                     {
                         // A rejected show request does not establish that this view closed.
-                        outcome = "reuse-rejected";
+                        outcome = restored == LiveRoomPresentation.Result.TimedOut ? "reuse-timeout" : "reuse-rejected";
                         Utils.ShowMessageToast("无法恢复直播间窗口，请从任务栏切换或重试");
                         return;
                     }
@@ -178,12 +148,7 @@ namespace AllLive.UWP.Helper
                     newViewId = 0;
                 }
 
-                var source = ApplicationView.GetForCurrentView();
-                var sourceId = source.Id;
                 var sourceDispatcher = Window.Current.Dispatcher;
-                var useDesktopSwitch = Windows.System.Profile.AnalyticsInfo.VersionInfo.DeviceFamily == "Windows.Desktop"
-                    && !source.IsFullScreenMode
-                    && UIViewSettings.GetForCurrentView().UserInteractionMode == UserInteractionMode.Mouse;
                 using (var serviceView = LocalServiceManager.ReserveNewView())
                 {
                     reservedAt = clock?.ElapsedMilliseconds ?? -1;
@@ -238,26 +203,19 @@ namespace AllLive.UWP.Helper
                         window.Content = root;
                         // Arm both signals before Activate so a fast first frame cannot be lost.
                         firstFrame = WaitForLiveRoomFirstFrameAsync(window, root, clock, out stopWaitingForFirstFrame, presentation);
-                        slowPresentation = Task.Delay(TimeSpan.FromSeconds(1));
-                        _ = WatchLiveRoomPresentationAsync(presentation, slowPresentation, newViewId, sourceDispatcher, window.Dispatcher);
+                        _ = WatchLiveRoomPresentationAsync(presentation, newViewId, sourceDispatcher, window.Dispatcher);
                         window.Activate();
                         // Reapply after activation so the native title bar keeps the
                         // resolved theme colors for the view's first visible frame.
                         App.UpdateTitleBarColors();
                         activatedAt = clock?.ElapsedMilliseconds ?? -1;
-                        if (useDesktopSwitch && presentation.IsPending)
-                        {
-                            // Explicit source ID lets this view start the transition without
-                            // waiting for a round trip to the main UI. Keep both windows open.
-                            switching = presentation.SwitchAsync(token =>
-                                ApplicationViewSwitcher.SwitchAsync(newViewId, sourceId,
-                                    ApplicationViewSwitchingOptions.SkipAnimation).AsTask(token));
-                        }
                     })) return;
                 }
 
                 if (Volatile.Read(ref viewClosed) != 0) return;
-                var shown = await presentation.WaitAsync(switching, slowPresentation, token =>
+                // Request a separate top-level window from the original UI thread.
+                // Switching views can replace the main window even on desktop.
+                var shown = await presentation.ShowStandaloneAsync(token =>
                     ApplicationViewSwitcher.TryShowAsStandaloneAsync(newViewId).AsTask(token));
                 if (Volatile.Read(ref viewClosed) != 0) return;
                 if (shown != LiveRoomPresentation.Result.Visible)
@@ -409,15 +367,15 @@ namespace AllLive.UWP.Helper
             return loading;
         }
 
-        private static async Task WatchLiveRoomPresentationAsync(LiveRoomPresentation presentation, Task slow,
-            int viewId, CoreDispatcher source, CoreDispatcher target)
+        private static async Task WatchLiveRoomPresentationAsync(LiveRoomPresentation presentation, int viewId,
+            CoreDispatcher source, CoreDispatcher target)
         {
             // A XAML timer cannot detect a hidden window or a blocked UI thread.
             // Stop the deadline permanently on first visibility, including a later minimize.
             using (var deadline = new System.Threading.Timer(_ => presentation.Expire(), null,
-                TimeSpan.FromSeconds(12), Timeout.InfiniteTimeSpan))
+                LiveRoomPresentation.ShowTimeout, Timeout.InfiniteTimeSpan))
             {
-                await Task.WhenAny(presentation.Completion, slow).ConfigureAwait(false);
+                await Task.WhenAny(presentation.Completion, Task.Delay(TimeSpan.FromSeconds(1))).ConfigureAwait(false);
                 if (!presentation.IsPending) return;
                 _ = ProbeLiveRoomDispatcherAsync(presentation, viewId, source, true);
                 if (LogHelper.Enabled)
@@ -705,6 +663,5 @@ namespace AllLive.UWP.Helper
         public string Title { get; set; }
         public bool LiveStatus { get; set; }
     }
-    class BlankPage : Page { }
 
 }

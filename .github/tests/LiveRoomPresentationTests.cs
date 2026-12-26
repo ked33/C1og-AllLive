@@ -11,65 +11,74 @@ namespace AllLive.Tests
     {
         public static async Task<string> RunAsync()
         {
-            var fallbacks = 0;
-            var beforeThreshold = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var requests = 0;
             Task<bool> Standalone(CancellationToken token)
             {
-                fallbacks++;
+                requests++;
                 return Task.FromResult(true);
             }
 
-            // Visibility can precede the WinRT completion by several seconds.
-            var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Activate can signal visibility early. It must not bypass the
+            // standalone request or allow the caller to navigate prematurely.
+            using (var view = new LiveRoomPresentation(null))
+            {
+                view.MarkVisible();
+                Assert(view.IsPending, "Visibility bypassed standalone presentation.");
+                await CheckAsync(view.ShowStandaloneAsync(Standalone), Result.Visible);
+                Assert(requests == 1 && view.Method == "standalone", "Missing standalone request.");
+            }
+
+            using (var view = new LiveRoomPresentation(null))
+            {
+                var opening = view.ShowStandaloneAsync(Standalone);
+                Assert(view.IsPending, "Acknowledgement counted as visibility.");
+                Assert(view.ShowStandaloneAsync(Standalone) == opening && requests == 2, "Duplicate presentation.");
+                view.MarkVisible();
+                await CheckAsync(opening, Result.Visible);
+            }
+
+            // A visible view can start navigation before the OS callback returns.
             using (var view = new LiveRoomPresentation(Stopwatch.StartNew()))
             {
-                var switching = view.SwitchAsync(token => pending.Task);
-                var opening = view.WaitAsync(switching, Task.CompletedTask, Standalone);
-                Assert(fallbacks == 0, "Slow switch launched a parallel request.");
+                var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var opening = view.ShowStandaloneAsync(token => pending.Task);
                 view.MarkVisible();
                 view.Expire();
                 await CheckAsync(opening, Result.Visible);
-                Assert(view.VisibleMs >= 0 && view.ShowMs == -1, "Window waited for the switch callback.");
+                Assert(view.VisibleMs >= 0 && view.ShowMs == -1, "Window waited for the OS callback.");
                 pending.SetException(new InvalidOperationException());
-                Assert(!await switching && fallbacks == 0, "Late failure launched another show.");
                 await CheckAsync(view.Completion, Result.Visible);
             }
 
             using (var view = new LiveRoomPresentation(null))
             {
-                var opening = view.WaitAsync(view.SwitchAsync(token => Task.CompletedTask), beforeThreshold.Task, Standalone);
-                Assert(view.IsPending && fallbacks == 0, "Acknowledgement counted as visibility.");
                 view.MarkVisible();
-                await CheckAsync(opening, Result.Visible);
+                await CheckAsync(view.ShowStandaloneAsync(token => Task.FromResult(false)), Result.Rejected);
             }
 
             using (var view = new LiveRoomPresentation(null))
             {
-                var failed = view.SwitchAsync(token => throw new InvalidOperationException());
-                var opening = view.WaitAsync(failed, beforeThreshold.Task, Standalone);
-                Assert(fallbacks == 1 && view.IsPending, "Failed switch did not fall back once.");
+                await CheckAsync(view.ShowStandaloneAsync(token => throw new InvalidOperationException()), Result.Rejected);
+            }
+
+            using (var view = new LiveRoomPresentation(null))
+            {
                 view.MarkVisible();
-                await CheckAsync(opening, Result.Visible);
+                view.MarkClosed();
+                await CheckAsync(view.ShowStandaloneAsync(Standalone), Result.Closed);
+                Assert(requests == 2, "A closed view was presented again.");
             }
 
             using (var view = new LiveRoomPresentation(null))
             {
-                var opening = view.WaitAsync(view.SwitchAsync(token => Task.CompletedTask), Task.CompletedTask, Standalone);
-                Assert(fallbacks == 2 && view.IsPending, "Acknowledged but hidden view did not get a fallback.");
-                view.MarkVisible();
-                await CheckAsync(opening, Result.Visible);
+                view.Expire();
+                await CheckAsync(view.ShowStandaloneAsync(Standalone), Result.TimedOut);
+                Assert(requests == 2, "A timed-out view was presented again.");
             }
 
             using (var view = new LiveRoomPresentation(null))
             {
-                var opening = view.WaitAsync(null, beforeThreshold.Task, token => Task.FromResult(false));
-                await CheckAsync(opening, Result.Rejected);
-            }
-
-            using (var view = new LiveRoomPresentation(null))
-            {
-                var opening = view.WaitAsync(null, beforeThreshold.Task, token => Task.Delay(Timeout.Infinite, token)
-                    .ContinueWith(t => false, TaskScheduler.Default));
+                var opening = view.ShowStandaloneAsync(Standalone);
                 view.MarkClosed();
                 view.MarkVisible();
                 await CheckAsync(opening, Result.Closed);
@@ -78,18 +87,35 @@ namespace AllLive.Tests
             CancellationToken showToken = default(CancellationToken);
             using (var view = new LiveRoomPresentation(null))
             {
-                var switching = view.SwitchAsync(token =>
+                var opening = view.ShowStandaloneAsync(async token =>
                 {
                     showToken = token;
-                    return Task.Delay(Timeout.Infinite, token);
+                    await Task.Delay(Timeout.Infinite, token);
+                    return true;
                 });
-                var opening = view.WaitAsync(switching, Task.CompletedTask, Standalone);
                 view.Expire();
                 view.MarkVisible();
                 await CheckAsync(opening, Result.TimedOut);
             }
-            Assert(showToken.IsCancellationRequested && fallbacks == 2, "Timeout left a request alive or showed twice.");
-            return "PASS: live room window visibility, late completion, fallback, rejection, close and timeout.";
+            Assert(showToken.IsCancellationRequested, "Timeout left a request alive.");
+
+            // Restore has no fresh visibility event. The shell may ignore cancellation.
+            var late = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            CancellationToken restoreToken = default(CancellationToken);
+            var restore = LiveRoomPresentation.RestoreStandaloneAsync(token =>
+            {
+                restoreToken = token;
+                return late.Task;
+            }, TimeSpan.FromMilliseconds(50));
+            await CheckAsync(restore, Result.TimedOut);
+            Assert(restoreToken.IsCancellationRequested, "Stalled restore was not canceled.");
+            late.SetResult(true);
+            await CheckAsync(restore, Result.TimedOut);
+            await CheckAsync(LiveRoomPresentation.RestoreStandaloneAsync(token => Task.FromResult(false),
+                LiveRoomPresentation.ShowTimeout), Result.Rejected);
+            await CheckAsync(LiveRoomPresentation.RestoreStandaloneAsync(Standalone,
+                LiveRoomPresentation.ShowTimeout), Result.Restored);
+            return "PASS: standalone room presentation, visibility order, duplicate requests, rejection, close, timeout and restore.";
         }
 
         private static async Task CheckAsync(Task<Result> opening, Result expected)

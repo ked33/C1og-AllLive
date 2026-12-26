@@ -3,7 +3,6 @@ using AllLive.UWP.Controls;
 using System;
 using System.Collections.Concurrent;
 using System.Threading;
-using Windows.ApplicationModel.Core;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 
@@ -31,20 +30,29 @@ namespace AllLive.UWP.Helper
         /// <summary>注册当前视图：主窗口与每个直播窗口在创建时各调用一次。</summary>
         public static void RegisterCurrentView()
         {
-            CoreDispatcher dispatcher;
+            CoreWindow window;
             try
             {
-                dispatcher = CoreApplication.GetCurrentView()?.Dispatcher;
+                window = CoreWindow.GetForCurrentThread();
             }
             catch
             {
                 return;
             }
-            if (dispatcher == null)
+            if (window == null)
             {
                 return;
             }
-            Presenters.TryAdd(dispatcher, new Presenter());
+            var dispatcher = window.Dispatcher;
+            var presenter = new Presenter();
+            if (Presenters.TryAdd(dispatcher, presenter))
+            {
+                window.Closed += (sender, args) =>
+                {
+                    RemovePresenter(dispatcher);
+                    presenter.OnWindowClosed();
+                };
+            }
         }
 
         private static void OnPaused(object sender, EventArgs e)
@@ -77,9 +85,19 @@ namespace AllLive.UWP.Helper
         {
             private MessageToast _toast;
             private DispatcherTimer _timer;
+            private bool _closed;
+
+            public void OnWindowClosed()
+            {
+                _closed = true;
+                // The window owns the popup. Do not start a close animation on its retiring dispatcher.
+                _toast = null;
+                Stop();
+            }
 
             public void Refresh()
             {
+                if (_closed) return;
                 try
                 {
                     if (_toast == null || _toast.IsClosed)

@@ -9,7 +9,9 @@ namespace AllLive.UWP.Helper
     // operation completes, or acknowledge the request while it is still hidden.
     internal sealed class LiveRoomPresentation : IDisposable
     {
-        internal enum Result { Visible, Closed, Rejected, TimedOut }
+        internal enum Result { Visible, Restored, Closed, Rejected, TimedOut }
+
+        internal static readonly TimeSpan ShowTimeout = TimeSpan.FromSeconds(12);
 
         private readonly TaskCompletionSource<Result> completion =
             new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -29,63 +31,45 @@ namespace AllLive.UWP.Helper
         internal long ShowStartMs => Interlocked.Read(ref showStarted);
         internal long ShowMs => Interlocked.Read(ref showCompleted);
         internal long VisibleMs => Interlocked.Read(ref firstVisible);
-        internal string Method { get; private set; } = "none";
+        internal string Method => ShowStartMs < 0 ? "none" : "standalone";
         internal string Error { get; private set; } = "none";
 
         internal void MarkVisible()
         {
-            Interlocked.CompareExchange(ref firstVisible, clock?.ElapsedMilliseconds ?? -1, -1);
-            completion.TrySetResult(Result.Visible);
+            Interlocked.CompareExchange(ref firstVisible, clock?.ElapsedMilliseconds ?? 0, -1);
+            if (ShowStartMs >= 0) completion.TrySetResult(Result.Visible);
         }
 
         internal void MarkClosed() => completion.TrySetResult(Result.Closed);
         internal void Expire() => completion.TrySetResult(Result.TimedOut);
 
-        // Start on the new UI thread immediately after Activate. Observe even
-        // late WinRT failures here so they cannot tear down a visible player.
-        internal async Task<bool> SwitchAsync(Func<CancellationToken, Task> request)
+        // Always issue the standalone request on the source UI thread, even if
+        // Activate already raised VisibilityChanged. Never reopen a retired view.
+        internal Task<Result> ShowStandaloneAsync(Func<CancellationToken, Task<bool>> request)
         {
-            if (!IsPending) return false;
-            Method = "switch";
-            Interlocked.Exchange(ref showStarted, clock?.ElapsedMilliseconds ?? -1);
-            try
+            if (IsPending && Interlocked.CompareExchange(ref showStarted, clock?.ElapsedMilliseconds ?? 0, -1) == -1)
             {
-                await request(requests.Token).ConfigureAwait(false);
-                return true;
+                _ = ObserveShowAsync(request, restoring: false);
+                if (VisibleMs >= 0) completion.TrySetResult(Result.Visible);
             }
-            catch (Exception ex)
+            return Completion;
+        }
+
+        // An existing window can already be visible and never raise VisibilityChanged.
+        // Bound only this attempt to bring it forward, leaving the player alive.
+        internal static async Task<Result> RestoreStandaloneAsync(
+            Func<CancellationToken, Task<bool>> request, TimeSpan timeout)
+        {
+            using (var restore = new LiveRoomPresentation(null))
+            using (var deadline = new Timer(_ => restore.Expire(), null, timeout, Timeout.InfiniteTimeSpan))
             {
-                Error = ex.GetType().Name;
-                return false;
-            }
-            finally
-            {
-                Interlocked.Exchange(ref showCompleted, clock?.ElapsedMilliseconds ?? -1);
+                _ = restore.ObserveShowAsync(request, restoring: true);
+                return await restore.Completion.ConfigureAwait(false);
             }
         }
 
-        // Resume on the original UI thread for the standalone API. A switch
-        // that finished without making the view visible also gets one fallback,
-        // but never issue a second request while the first is still in flight.
-        internal async Task<Result> WaitAsync(Task<bool> switching, Task slow, Func<CancellationToken, Task<bool>> standalone)
-        {
-            if (switching != null)
-            {
-                await Task.WhenAny(Completion, switching);
-                if (IsPending && await switching)
-                    await Task.WhenAny(Completion, slow);
-            }
-            if (IsPending)
-            {
-                Method = switching == null ? "standalone" : "fallback";
-                Interlocked.Exchange(ref showStarted, clock?.ElapsedMilliseconds ?? -1);
-                Interlocked.Exchange(ref showCompleted, -1);
-                _ = ShowStandaloneAsync(standalone);
-            }
-            return await Completion;
-        }
-
-        private async Task ShowStandaloneAsync(Func<CancellationToken, Task<bool>> request)
+        // Observe late failures without blocking a window that is already visible.
+        private async Task ObserveShowAsync(Func<CancellationToken, Task<bool>> request, bool restoring)
         {
             bool accepted;
             try
@@ -99,13 +83,14 @@ namespace AllLive.UWP.Helper
             }
             Interlocked.Exchange(ref showCompleted, clock?.ElapsedMilliseconds ?? -1);
             if (!accepted) completion.TrySetResult(Result.Rejected);
+            else if (restoring) completion.TrySetResult(Result.Restored);
         }
 
         public void Dispose()
         {
             MarkClosed();
             // A window already on screen owns its pending transition.
-            if (Completion.Result != Result.Visible)
+            if (Completion.Result != Result.Visible && Completion.Result != Result.Restored)
             {
                 try { requests.Cancel(); } catch (AggregateException) { }
             }

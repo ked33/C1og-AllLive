@@ -68,6 +68,28 @@ foreach ($path in $syntaxFiles) {
 if ($errors.Count -gt 0) { throw ($errors -join [Environment]::NewLine) }
 Write-Output "PASS: C# 7.3 syntax and Compile paths ($($syntaxFiles.Count) source files)."
 
+# A visibility callback also fires when Windows replaces the main view.
+# Verify the WinRT binding that the platform-independent state tests cannot see.
+$messageCenter = Join-Path $repoRoot 'AllLive.UWP\Helper\MessageCenter.cs'
+$openRoom = @($syntaxTrees[$messageCenter].GetRoot().DescendantNodes() | Where-Object {
+    $_ -is [Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax] -and
+        $_.Identifier.ValueText -eq 'OpenLiveRoomWindowAsync'
+})
+if ($openRoom.Count -ne 1) { throw 'Missing live room window entry point.' }
+$viewCalls = @($openRoom[0].DescendantNodes() | Where-Object {
+    $_ -is [Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax] -and
+        $_.Expression -is [Microsoft.CodeAnalysis.CSharp.Syntax.MemberAccessExpressionSyntax] -and
+        $_.Expression.Expression.ToString() -eq 'ApplicationViewSwitcher'
+})
+$standaloneTargets = @($viewCalls | Where-Object {
+    $_.Expression.Name.Identifier.ValueText -eq 'TryShowAsStandaloneAsync'
+} | ForEach-Object { $_.ArgumentList.Arguments[0].Expression.ToString() })
+if ($viewCalls.Count -ne 2 -or $standaloneTargets -notcontains 'newViewId' -or
+    $standaloneTargets -notcontains 'existingViewId') {
+    throw 'Live rooms must request a standalone window and preserve the main view.'
+}
+Write-Output 'PASS: live rooms use standalone presentation without replacing the main view.'
+
 # Catch page-to-VM access errors that pure syntax tests miss, without WinRT build tools.
 # Check declared members only; inherited members still require the full cloud compilation.
 $inaccessible = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
