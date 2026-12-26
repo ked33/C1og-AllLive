@@ -521,7 +521,7 @@
                                         BorderThickness="0"
                                         Click="PlayBtnPlay_Click"
                                         ToolTipService.ToolTip="播放">
-                                        <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE102;" />
+                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE102;" />
                                     </Button>
                                     <Button
                                         x:Name="PlayBtnPause"
@@ -532,7 +532,7 @@
                                         Click="PlayBtnPause_Click"
                                         ToolTipService.ToolTip="暂停"
                                         Visibility="Collapsed">
-                                        <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE103;" />
+                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE103;" />
                                     </Button>
                                     <Button
                                         x:Name="PlayBtnSettingsDanmaku"
@@ -541,7 +541,7 @@
                                         Background="Transparent"
                                         BorderThickness="0"
                                         ToolTipService.ToolTip="弹幕设置">
-                                        <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE713;" />
+                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE713;" />
                                         <Button.Flyout>
                                             <Flyout>
                                                 <StackPanel Width="240">
@@ -692,7 +692,7 @@
                                         BorderThickness="0"
                                         Click="PlayBtnMinWindow_Click"
                                         ToolTipService.ToolTip="小窗">
-                                        <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE17C;" />
+                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE17C;" />
                                     </Button>
                                     <Button
                                         x:Name="PlayBtnFullWindow"
@@ -702,7 +702,7 @@
                                         BorderThickness="0"
                                         Click="PlayBtnFullWindow_Click"
                                         ToolTipService.ToolTip="铺满窗口">
-                                        <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE9A6;" />
+                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE9A6;" />
                                     </Button>
                                     <Button
                                         x:Name="PlayBtnExitFullWindow"
@@ -713,7 +713,7 @@
                                         Click="PlayBtnExitFullWindow_Click"
                                         ToolTipService.ToolTip="取消铺满窗口"
                                         Visibility="Collapsed">
-                                        <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE146;" />
+                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE146;" />
                                     </Button>
                                     <Button
                                         x:Name="PlayBtnFullScreen"
@@ -723,7 +723,7 @@
                                         BorderThickness="0"
                                         Click="PlayBtnFullScreen_Click"
                                         ToolTipService.ToolTip="全屏">
-                                        <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE1D9;" />
+                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE1D9;" />
                                     </Button>
                                     <Button
                                         x:Name="PlayBtnExitFullScreen"
@@ -734,7 +734,7 @@
                                         Click="PlayBtnExitFullScreen_Click"
                                         ToolTipService.ToolTip="退出全屏"
                                         Visibility="Collapsed">
-                                        <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE1D8;" />
+                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE1D8;" />
                                     </Button>
                                 </StackPanel>
                             </Grid>
@@ -853,39 +853,39 @@
                                     Orientation="Horizontal">
                                     <FontIcon
                                         Margin="12,0"
-                                        FontFamily="{StaticResource SegoeFluent}"
+                                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
                                         Glyph="&#xF094;" />
                                     <TextBlock Margin="0,0,12,0">退出播放</TextBlock>
                                     <FontIcon
                                         Margin="12,0"
-                                        FontFamily="{StaticResource SegoeFluent}"
+                                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
                                         Glyph="&#xF093;" />
                                     <TextBlock Margin="0,0,12,0">显示/隐藏信息</TextBlock>
                                     <FontIcon
                                         Margin="12,0"
-                                        FontFamily="{StaticResource SegoeFluent}"
+                                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
                                         Glyph="&#xEDE3;" />
                                     <TextBlock Margin="0,0,12,0">打开设置</TextBlock>
                                     <FontIcon
                                         Margin="12,0"
-                                        FontFamily="{StaticResource SegoeFluent}"
+                                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
                                         Glyph="&#xF10B;" />
                                     <TextBlock Margin="0,0,12,0" Visibility="{x:Bind Path=liveRoomVM.IsFavorite, Mode=OneWay, Converter={StaticResource displayConvert}}">关注主播</TextBlock>
                                     <TextBlock Margin="0,0,12,0" Visibility="{x:Bind Path=liveRoomVM.IsFavorite, Mode=OneWay}">取消关注</TextBlock>
                                     <FontIcon
                                         Margin="12,0"
-                                        FontFamily="{StaticResource SegoeFluent}"
+                                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
                                         Glyph="&#xF10A;" />
                                     <TextBlock Margin="0,0,12,0">刷新直播</TextBlock>
                                     <FontIcon
                                         Margin="12,0"
-                                        FontFamily="{StaticResource SegoeFluent}"
+                                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
                                         Glyph="&#xF096;" />
                                     <TextBlock Margin="0,0,12,0" Visibility="{Binding ElementName=DanmuControl, Path=Visibility, Converter={StaticResource displayConvert}, Mode=OneWay}">打开弹幕</TextBlock>
                                     <TextBlock Margin="0,0,12,0" Visibility="{Binding ElementName=DanmuControl, Path=Visibility, Mode=OneWay}">关闭弹幕</TextBlock>
                                     <FontIcon
                                         Margin="12,0"
-                                        FontFamily="{StaticResource SegoeFluent}"
+                                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
                                         Glyph="&#xF095;" />
                                     <TextBlock Margin="0,0,12,0">
                                         醒目留言<Run Text="{x:Bind Path=liveRoomVM.SuperChatMessages.Count, Mode=OneWay, Converter={StaticResource countTextConvert}}" /></TextBlock>
@@ -915,7 +915,7 @@
                         Label="播放"
                         Visibility="{Binding ElementName=PlayBtnPlay, Path=Visibility, Mode=OneWay}">
                         <AppBarButton.Icon>
-                            <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE102;" />
+                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE102;" />
                         </AppBarButton.Icon>
                     </AppBarButton>
                     <AppBarButton
@@ -925,7 +925,7 @@
                         Label="暂停"
                         Visibility="{Binding ElementName=PlayBtnPause, Path=Visibility, Mode=OneWay}">
                         <AppBarButton.Icon>
-                            <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE103;" />
+                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE103;" />
                         </AppBarButton.Icon>
                     </AppBarButton>
                     <AppBarButton
@@ -937,7 +937,7 @@
                         PointerExited="PlayBtnVolume_PointerExited"
                         ToolTipService.ToolTip="静音">
                         <AppBarButton.Icon>
-                            <FontIcon x:Name="VolumeIcon" FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE15D;" />
+                            <FontIcon x:Name="VolumeIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE15D;" />
                         </AppBarButton.Icon>
                         <FlyoutBase.AttachedFlyout>
                             <Flyout
@@ -967,7 +967,7 @@
                         Click="BottomBtnRefresh_Click"
                         Label="刷新">
                         <AppBarButton.Icon>
-                            <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE72C;" />
+                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE72C;" />
                         </AppBarButton.Icon>
                     </AppBarButton>
                 </CommandBar>
@@ -987,7 +987,7 @@
                         Label="关注"
                         Visibility="{x:Bind Path=liveRoomVM.IsFavorite, Mode=OneWay, Converter={StaticResource displayConvert}}">
                         <AppBarButton.Icon>
-                            <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xEB51;" />
+                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xEB51;" />
                         </AppBarButton.Icon>
                     </AppBarButton>
                     <AppBarButton
@@ -996,7 +996,7 @@
                         Label="已关注"
                         Visibility="{x:Bind Path=liveRoomVM.IsFavorite, Mode=OneWay}">
                         <AppBarButton.Icon>
-                            <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xEB52;" />
+                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xEB52;" />
                         </AppBarButton.Icon>
                     </AppBarButton>
                     <AppBarButton
@@ -1004,7 +1004,7 @@
                         Click="BottomBtnOpenBrowser_Click"
                         Label="浏览器">
                         <AppBarButton.Icon>
-                            <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xEB41;" />
+                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xEB41;" />
                         </AppBarButton.Icon>
                     </AppBarButton>
                     <AppBarButton
@@ -1014,7 +1014,7 @@
                         ToolTipService.ToolTip="最大化窗口"
                         Visibility="Collapsed">
                         <AppBarButton.Icon>
-                            <FontIcon x:Name="MaximizeIcon" FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE922;" />
+                            <FontIcon x:Name="MaximizeIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE922;" />
                         </AppBarButton.Icon>
                     </AppBarButton>
                 </CommandBar>
@@ -1153,7 +1153,7 @@
                                         <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#1A1A1A" />
                                         <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="White" />
                                     </Button.Resources>
-                                    <FontIcon FontFamily="{StaticResource SegoeFluent}" FontSize="16" Glyph="&#xE70D;" />
+                                    <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" FontSize="16" Glyph="&#xE70D;" />
                                 </Button>
                             </Grid>
                         </PivotItem>

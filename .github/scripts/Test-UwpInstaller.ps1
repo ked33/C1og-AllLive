@@ -33,7 +33,7 @@ try {
         finally { $certificate.Dispose() }
     } finally { $rsa.Dispose() }
     $bundlePath = Join-Path $fixture 'AllLive.UWP_2.3.82.0_x64.msixbundle'
-    New-TestArchive $bundlePath 'AppxMetadata/AppxBundleManifest.xml' '<Bundle xmlns="http://schemas.microsoft.com/appx/2013/bundle"><Identity Name="5421.24244EC421563" Publisher="CN=AllLive Installer Test" Version="2.3.82.0" /></Bundle>'
+    New-TestArchive $bundlePath 'AppxMetadata/AppxBundleManifest.xml' '<Bundle xmlns="http://schemas.microsoft.com/appx/2013/bundle"><Identity Name="ked33.AllLive" Publisher="CN=AllLive Installer Test" Version="2.3.82.0" /></Bundle>'
     $dependencyDirectory = Join-Path $fixture 'Dependencies/x64'
     New-Item -ItemType Directory -Path $dependencyDirectory -Force | Out-Null
     New-TestArchive (Join-Path $dependencyDirectory 'Framework.appx') 'AppxManifest.xml' '<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"><Identity Name="Test.Framework" Publisher="CN=Test Framework" Version="1.0.0.0" ProcessorArchitecture="x64" /></Package>'
@@ -79,7 +79,7 @@ try {
                     param($FilePath, $Verb, $WindowStyle, $ArgumentList, [switch]$Wait, [switch]$PassThru)
                     if ([IO.Path]::GetFileName($FilePath) -eq 'explorer.exe') {
                         $global:LaunchCount++
-                        $expected = 'shell:AppsFolder\5421.24244EC421563_a5x6jjv384fej!App'
+                        $expected = 'shell:AppsFolder\ked33.AllLive_5dwtd0grkvwkr!App'
                         if ($ArgumentList -ne $expected) { throw 'Incorrect AllLive launch target.' }
                         return
                     }
@@ -94,9 +94,9 @@ try {
                     if ($Name -eq 'Test.Framework' -and $global:Case.Framework) {
                         return [pscustomobject]@{ Publisher = 'CN=Test Framework'; Architecture = 'X64'; Version = '2.0.0.0' }
                     }
-                    if ($Name -eq '5421.24244EC421563') {
+                    if ($Name -eq 'ked33.AllLive') {
                         $version = if ($global:InstallCount -gt 0) { '2.3.82.0' } else { $global:Case.Installed }
-                        if ($version) { return [pscustomobject]@{ Publisher = 'CN=AllLive Installer Test'; Version = $version; PackageFamilyName = '5421.24244EC421563_a5x6jjv384fej' } }
+                        if ($version) { return [pscustomobject]@{ Publisher = 'CN=AllLive Installer Test'; Version = $version; PackageFamilyName = 'ked33.AllLive_5dwtd0grkvwkr' } }
                     }
                 }
                 function global:Add-AppxPackage {

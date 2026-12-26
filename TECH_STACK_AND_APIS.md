@@ -88,8 +88,9 @@ Core usage lives in `AllLive.Core/Huya.cs` and `AllLive.Core/Danmaku/HuyaDanmaku
   - `https://passport.bilibili.com/x/passport-login/web/qrcode/generate`
   - `https://passport.bilibili.com/x/passport-login/web/qrcode/poll`
 - Bilibili account info: `https://api.bilibili.com/x/member/web/account`
-- Cross-device sync (SignalR): `https://sync1.nsapps.cn/sync`
-- Version check: `https://cdn.jsdelivr.net/gh/xiaoyaocz/AllLive@master/AllLive.UWP/version.json`
+- Cross-device favorites/history/shield-word sync (SignalR, non-credential data only): `https://sync1.nsapps.cn/sync`
+- Bilibili cookie sync: LAN-only direct TCP between literal private IPv4 addresses (PBKDF2 + AES-256 + HMAC); never sent to `sync1.nsapps.cn` or any relay
+- Version check: `https://cdn.jsdelivr.net/gh/ked33/C1og-AllLive@master/AllLive.UWP/version.json`
 
 ## Notes on protocol handling
 - Bilibili uses WBI signing for some endpoints and BUVID cookies for auth.

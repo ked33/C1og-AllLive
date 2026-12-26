@@ -152,14 +152,6 @@ namespace AllLive.UWP.ViewModels
                 }
                 ReceiveShieldWord(overlay, content);
             });
-            activeConnection.On<bool, string>("onBiliAccountReceived", (overlay, content) =>
-            {
-                if (!IsCurrentConnection(activeConnection))
-                {
-                    return;
-                }
-                ReceiveBiliBili(overlay, content);
-            });
             activeConnection.On<string>("onRoomDestroyed", (roomName) =>
             {
                 if (!IsCurrentConnection(activeConnection))
@@ -241,19 +233,6 @@ namespace AllLive.UWP.ViewModels
             SettingHelper.SetValue(SettingHelper.LiveDanmaku.SHIELD_WORD, JsonConvert.SerializeObject(currentWords));
             ShowMessage("已同步屏蔽词");
 
-        }
-
-        private  void ReceiveBiliBili(bool overlay, string content)
-        {
-            var obj = JObject.Parse(content);
-            var cookie = obj["cookie"];
-            SettingHelper.SetValue(SettingHelper.BILI_COOKIE, cookie);
-            _=Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
-            {
-                await BiliAccount.Instance.LoadUserInfo();
-            });
-          
-            ShowMessage("已同步哔哩哔哩账号");
         }
 
         public CoreDispatcher Dispatcher { get; set; }
@@ -693,40 +672,6 @@ namespace AllLive.UWP.ViewModels
             }
             var json = Newtonsoft.Json.JsonConvert.SerializeObject(currentWords);
             var resp = await activeConnection.InvokeAsync<Resp<int>>("SendShieldWord", RoomID, overlay, json);
-            if (resp.IsSuccess)
-            {
-                ShowMessage("发送成功");
-            }
-            else
-            {
-                ShowMessage(resp.Message);
-            }
-        }
-
-        public async void SendBiliBili()
-        {
-            var activeConnection = GetConnectedConnectionOrNotify();
-            if (activeConnection == null)
-            {
-                return;
-            }
-            if (RoomUsers.Count <= 1)
-            {
-                ShowMessage("无设备连接");
-                return;
-            }
-
-
-            var cookie = SettingHelper.GetValue<string>(SettingHelper.BILI_COOKIE, "");
-            if (cookie == "")
-            {
-                ShowMessage("未登录哔哩哔哩账号");
-                return;
-            }
-
-            var resp = await activeConnection.InvokeAsync<Resp<int>>("SendBiliAccount", RoomID, true, JsonConvert.SerializeObject(new {
-                cookie= cookie
-            }));
             if (resp.IsSuccess)
             {
                 ShowMessage("发送成功");

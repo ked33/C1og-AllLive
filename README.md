@@ -6,6 +6,8 @@
 聚合多个站点，简简单单看直播。
 </p>
 
+<p align="center"><b>本仓库为社区修改版（fork：<a href="https://github.com/ked33/C1og-AllLive">ked33/C1og-AllLive</a>），基于 xiaoyaocz/AllLive（MIT License）二次开发，与上游 Microsoft Store 官方应用相互独立。</b></p>
+
 
 ![Screenshot](/Assets/UWP2.png)
 
@@ -20,28 +22,23 @@
 
 - 🎵 抖音直播
 
-## UWP安装
+## 安装方式
+
+### 上游官方商店版（xiaoyaocz 发布）
+
+如果你只需要上游作者维护的商店版本，可以直接从 Microsoft Store 安装（与下方本 fork 的社区构建包名不同，互不影响）：
 
 <p align="left">
-    <a title="从 Microsoft Store 中获取" href="https://apps.microsoft.com/detail/9n1twg2g84vd" target="_blank">
+    <a title="从 Microsoft Store 中获取上游官方版" href="https://apps.microsoft.com/detail/9n1twg2g84vd" target="_blank">
         <img src="https://get.microsoft.com/images/en-US%20dark.svg" width=120 />
     </a>
 </p>
 
-可以在Microsoft Store中搜索“[聚合直播](https://apps.microsoft.com/detail/9n1twg2g84vd)”下载安装。
+上游商店版应用名为“聚合直播”，商店购买或赞助收益归上游作者 `xiaoyaocz`；相关链接指向原作者商品页。
 
-免费试用永不过期，购买应用视为无偿赞助作者。
+### 本 fork 的社区构建（GitHub Actions 安装包，x64）
 
-
-系统要求：Windows 10 1903及以上版本。
-
-支持平台：x86、x64、ARM、ARM64。
-
-如果你想在其他系统上使用，请查看[Simple Live](https://github.com/xiaoyaocz/dart_simple_live)项目。
-
-### GitHub Actions 安装包（x64）
-
-本仓库的 Actions 产物与上面的商店安装方式独立。构建成功后，按需下载：
+本仓库的 Actions 产物与上游商店版使用完全独立的包身份：包名（Identity Name）为 `ked33.AllLive`，发布者为 `CN=ked33`（未配置正式签名 Secrets 时自签名证书 Subject 同样为 `CN=ked33`），安装后在开始菜单显示为“聚合直播 (社区版)”。它不会覆盖上游 `xiaoyaocz` 商店版，版本检查也指向本 fork 仓库而非上游商店。构建成功后，按需下载：
 
 | Artifact | 内容 | 用途 |
 | --- | --- | --- |
@@ -73,11 +70,19 @@ Get-ChildItem -LiteralPath './x64' -Filter '*.appx' -File | ForEach-Object { Add
 
 两个 Artifact 均使用 ZIP 的最高压缩等级 `9`。主产物不包含 CMD 启动器、依赖目录、重复证书和调试符号。MSIX 和依赖包本身已经压缩，主要体积收益来自精简文件；不要拆改已签名的 `.msixbundle` 内部内容。
 
+## 数据同步与账号 Cookie 安全
+
+- **登录 B 站不会自动同步 Cookie**：扫码或手动登录仅将 Cookie 保存在本机应用设置中。
+- **B 站 Cookie 只支持局域网内同步**：同步页已不再提供通过公网服务器发送/接收 B 站 Cookie 的功能。Cookie 只通过同步页底部的“哔哩哔哩 Cookie 局域网同步”在两台设备之间点对点直连传输：强制校验字面私网 IPv4 地址（拒绝域名与公网 IP），使用 8 位一次性配对码经 PBKDF2-SHA256（20,000 次迭代）派生密钥进行 AES-256-CBC 加密和 HMAC-SHA256 校验；接收监听在 5 分钟超时、成功一次或连续失败 5 次后自动关闭，离开同步页也会停止监听。
+- **关注/历史/屏蔽词仍走原 SignalR 同步**：同步页的公网房间功能（`sync1.nsapps.cn`，由上游作者个人维护的非官方服务）只用于关注列表、历史记录和屏蔽关键词，客户端已删除其中全部 B 站 Cookie 收发接口。
+- **手动备份文件注意**：设置页导出的本地备份 JSON 可能包含明文 `BiliCookie` 等登录态字段，请通过可信的局域网/U 盘等方式传输，不要上传到公开网盘或群聊。
+
 ## 项目结构
 
 - `AllLive.Core` 项目核心库，实现获取各个网站的信息及弹幕。
 - `AllLive.ConsoleApp` 基于AllLive.Core实现的控制台程序。
 - `AllLive.UWP` 基于AllLive.Core实现的UWP户端。
+- `AllLive.SignService` 内置本地签名与 B 站流转发服务（随社区构建打包）。
 
 
 ## 参考及引用
@@ -93,18 +98,24 @@ Get-ChildItem -LiteralPath './x64' -Filter '*.appx' -File | ForEach-Object { Add
 
 [https://github.com/TarsCloud/Tars](https://github.com/TarsCloud/Tars)
 
+## 第三方组件与许可
+
+- 上游 AllLive 按 MIT License 授权（原版权声明 `Copyright (c) 2021 xiaoyaocz` 已完整保留在根目录 `LICENSE` 中）。
+- 仓库内嵌的腾讯 Tars（`AllLive.Core/Helper/TarsTup/`）采用 BSD 3-Clause License（原腾讯版权头已保留）；完整第三方许可条款、微软平台库条款（`Microsoft.UI.Xaml`、`Microsoft.NETCore.UniversalWindowsPlatform`）、FFmpeg LGPL-2.1-or-later / Zlib / MIT 声明、品牌 Logo 与内嵌脚本说明均收录在根目录 **[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)**，并随安装包一并打包（MSIX 根目录 `THIRD_PARTY_NOTICES.txt`）。
+- 本仓库不再打包微软专有字体文件 `SegoeFluentIcons.ttf`，图标统一使用操作系统主题符号字体（Windows 11 为 Segoe Fluent Icons，Windows 10 为 Segoe MDL2 Assets）。
+- 已知第三方权利提示：`Assets/douyin-webmssdk.js` 与 `AllLive.SignService/Assets/douyin-webmssdk.js` 提取自抖音 `webmssdk`（头部标注 `@hua0512` 修改），未附带开源许可证；由于当前抖音弹幕本地 WebSocket 签名依赖它而保留。NuGet 依赖 `NSDanmaku 2.2.0` 在包元数据中未声明开源许可证。平台 Logo 与截图中的主播/赛事画面权利归各自权利人所有，不受根目录 MIT LICENSE 约束。
+
 ## 声明
 
-本项目的所有功能都是基于互联网上公开的资料开发，无任何破解、逆向工程等行为。
+- 本仓库为基于 [xiaoyaocz/AllLive](https://github.com/xiaoyaocz/AllLive)（MIT License）修改的社区版本，与上游作者、上游 Microsoft Store 应用以及各直播平台官方均无隶属或官方授权关系。
+- 本仓库自身源代码按 [MIT License](LICENSE) 开源（许可以根目录 `LICENSE` 文本为准）；第三方组件与素材遵循其各自的许可证和权利声明（见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)）。如需对外分发安装包或用于商业场景，请自行确认第三方组件及平台接口的使用条件。
+- 本项目接口与签名适配参考了公开技术资料和社区研究成果（见上方“参考及引用”），部分平台签名逻辑包含本地脚本与逆向研究实现。各平台接口与风控规则可能随时变化，本项目不保证永久兼容，亦不对因使用本项目产生的账号限制、数据丢失或其他后果承担责任。请遵守各平台服务条款和适用法律法规，合理使用。
+- 如果本项目包含的第三方素材或内容涉及您的合法权益，请联系本仓库维护者，我们会及时核实并处理。
 
-本项目仅用于学习交流编程技术，严禁将本项目用于商业目的。如有任何商业行为，均与本项目无关。
+## 上游项目赞助
 
-如果本项目存在侵犯您的合法权益的情况，请及时与开发者联系，开发者将会及时删除有关内容。
+以下赞助与应用商店链接均指向上游原作者 `xiaoyaocz`（与 fork 维护者无关；商店购买视为对上游作者的赞助）：
 
-## 赞助
+[爱发电（xiaoyaocz）](https://afdian.net/a/xiaoyaocz)
 
-如果觉得此项目有用，可以考虑赞助我喝杯咖啡❤
-
-[爱发电](https://afdian.net/a/xiaoyaocz)
-
-[应用商店购买](https://apps.microsoft.com/detail/9n1twg2g84vd)
+[上游官方应用商店购买](https://apps.microsoft.com/detail/9n1twg2g84vd)

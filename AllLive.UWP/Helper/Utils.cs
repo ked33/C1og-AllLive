@@ -114,7 +114,7 @@ namespace AllLive.UWP.Helper
         {
             try
             {
-                var url = $"https://cdn.jsdelivr.net/gh/xiaoyaocz/AllLive@master/AllLive.UWP/version.json?ts{new Random().Next(0,99999) }";
+                var url = $"https://cdn.jsdelivr.net/gh/ked33/C1og-AllLive@master/AllLive.UWP/version.json?ts={new Random().Next(0,99999) }";
                 var result = await HttpUtil.GetString(url);
                 var ver = JsonConvert.DeserializeObject<NewVersion>(result);
                 var num = $"{ SystemInformation.Instance.ApplicationVersion.Major }{ SystemInformation.Instance.ApplicationVersion.Minor.ToString("00")}{ SystemInformation.Instance.ApplicationVersion.Build.ToString("00")}";
@@ -134,7 +134,8 @@ namespace AllLive.UWP.Helper
                     dialog.SecondaryButtonText = "忽略";
                     dialog.PrimaryButtonClick += new Windows.Foundation.TypedEventHandler<ContentDialog, ContentDialogButtonClickEventArgs>(async (sender, e) =>
                     {
-                        await Windows.System.Launcher.LaunchUriAsync(new Uri(ver.url));
+                        var targetUrl = string.IsNullOrWhiteSpace(ver.url) ? "https://github.com/ked33/C1og-AllLive/actions" : ver.url;
+                        await Windows.System.Launcher.LaunchUriAsync(new Uri(targetUrl));
                     });
                     await dialog.ShowAsync();
                 }

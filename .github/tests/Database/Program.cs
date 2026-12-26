@@ -28,7 +28,9 @@ namespace AllLive.Tests
                 TestDuplicateMigration(Path.Combine(directory, "migration.db"));
                 TestLegacySchema(Path.Combine(directory, "legacy.db"));
                 await TestConcurrentAccessAsync(Path.Combine(directory, "concurrent.db"));
+                TestLanCookieSyncPolicy();
                 Console.WriteLine("PASS: database atomic imports, timestamp preservation, duplicate migration and concurrent access.");
+                Console.WriteLine("PASS: LAN-only cookie sync policy (private IPv4 only, endpoint and pair-code validation).");
             }
             finally
             {
@@ -152,6 +154,37 @@ INSERT INTO Favorite VALUES(1,'legacy','虎牙直播',NULL,'room');");
                 })));
                 Assert(store.GetFavorites().Count == 4 && store.GetHistory().Count == 4, "parallel windows cannot create duplicate rooms or overlap readers");
             }
+        }
+
+        private static void TestLanCookieSyncPolicy()
+        {
+            foreach (var ip in new[] { "10.0.0.1", "10.255.255.255", "172.16.0.1", "172.31.255.254", "192.168.0.1", "192.168.255.254", "169.254.1.5", "127.0.0.1" })
+            {
+                Assert(LanSyncPolicy.IsLanIPv4(ip), "expected LAN/private IPv4 to be accepted: " + ip);
+            }
+            foreach (var ip in new string[] { null, "", " ", "sync1.nsapps.cn", "example.com", "8.134.218.199", "114.55.228.230", "172.15.255.255", "172.32.0.1", "192.169.0.1", "11.0.0.1", "010.0.0.1", "192.168.1.256", "192.168.1", "1.2.3.4.5", "::1", "fe80::1" })
+            {
+                Assert(!LanSyncPolicy.IsLanIPv4(ip), "expected public IP or non-IPv4 input to be rejected");
+            }
+
+            Assert(LanSyncPolicy.IsLanIPv4("::ffff:192.168.1.10"), "IPv4-mapped private IPv6 accepted");
+            Assert(!LanSyncPolicy.IsLanIPv4("::ffff:8.134.218.199"), "IPv4-mapped public IPv6 rejected");
+
+            string host; int port;
+            Assert(LanSyncPolicy.TryParseLanEndpoint("192.168.1.20:43127", out host, out port) && host == "192.168.1.20" && port == 43127, "valid LAN endpoint parses");
+            foreach (var endpoint in new[] { "8.134.218.199:443", "sync1.nsapps.cn:8788", "http://192.168.1.20:43127", "192.168.1.20", "192.168.1.20:0", "192.168.1.20:65536", "192.168.1.20:abc", "[::1]:1234", "" })
+            {
+                Assert(!LanSyncPolicy.TryParseLanEndpoint(endpoint, out host, out port), "unsafe or non-LAN endpoint rejected");
+            }
+
+            Assert(LanSyncPolicy.IsValidPairCode("abcdefgh"), "valid 8-char pair code accepted");
+            Assert(LanSyncPolicy.IsValidPairCode("23456789"), "digit pair code accepted");
+            Assert(!LanSyncPolicy.IsValidPairCode("abcdef0g"), "ambiguous zero rejected");
+            Assert(!LanSyncPolicy.IsValidPairCode("abcdef1g"), "ambiguous one rejected");
+            Assert(!LanSyncPolicy.IsValidPairCode("abcdefil"), "ambiguous i/l rejected");
+            Assert(!LanSyncPolicy.IsValidPairCode("abcdefog"), "ambiguous o rejected");
+            Assert(!LanSyncPolicy.IsValidPairCode("abc"), "short pair code rejected");
+            Assert(LanSyncPolicy.NormalizePairCode("  ABCDEFGH ") == "abcdefgh", "pair code normalizes case and whitespace");
         }
 
         private static FavoriteItem Favorite(string room, int sort = 0)

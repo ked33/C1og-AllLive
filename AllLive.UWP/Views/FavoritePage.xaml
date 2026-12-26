@@ -41,7 +41,7 @@
                 <Button Command="{x:Bind Path=favoriteVM.RefreshCommand}" Visibility="{x:Bind Path=favoriteVM.LoaddingLiveStatus, Mode=OneWay, Converter={StaticResource displayConvert}}">
                     <StackPanel Orientation="Horizontal">
                         <FontIcon
-                            FontFamily="{StaticResource SegoeFluent}"
+                            FontFamily="{ThemeResource SymbolThemeFontFamily}"
                             FontSize="14"
                             Glyph="&#xE72C;" />
                         <TextBlock Margin="8,0,0,0">刷新列表</TextBlock>
@@ -54,7 +54,7 @@
                     VerticalContentAlignment="Center"
                     Command="{x:Bind Path=favoriteVM.TipCommand}">
                     <FontIcon
-                        FontFamily="{StaticResource SegoeFluent}"
+                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
                         FontSize="16"
                         Glyph="&#xE783;" />
                 </HyperlinkButton>
@@ -174,7 +174,7 @@
                 Command="{x:Bind Path=favoriteVM.RefreshCommand}"
                 Visibility="{x:Bind Path=favoriteVM.LoaddingLiveStatus, Mode=OneWay, Converter={StaticResource displayConvert}}">
 
-                <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE72C;" />
+                <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE72C;" />
 
             </Button>
             <Border

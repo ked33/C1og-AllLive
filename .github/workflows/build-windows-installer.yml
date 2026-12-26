@@ -163,7 +163,7 @@ jobs:
               $publisher = $manifest.Package.Identity.Publisher
             }
             if ([string]::IsNullOrWhiteSpace($publisher)) {
-              $publisher = "CN=AllLive"
+              $publisher = "CN=ked33"
             }
 
             if ([string]::IsNullOrWhiteSpace($env:KEYSTORE_BASE64) -or [string]::IsNullOrWhiteSpace($env:KEY_PASSWORD)) {

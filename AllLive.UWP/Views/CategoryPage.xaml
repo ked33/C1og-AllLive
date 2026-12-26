@@ -91,7 +91,7 @@
                         
                         <ProgressRing IsActive="True" Visibility="{x:Bind Path=Loading,Mode=OneWay}"  VerticalAlignment="Center" HorizontalAlignment="Center"></ProgressRing>
                         <Button Command="{x:Bind Path=RefreshCommand}" Width="48" Height="48" CornerRadius="24" Visibility="{x:Bind Path=Loading,Mode=OneWay,Converter={StaticResource displayConvert}}" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12" >
-                            <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE72C;" />
+                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE72C;" />
                         </Button>
                     </Grid>
                 </DataTemplate>

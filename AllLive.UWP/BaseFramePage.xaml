@@ -29,7 +29,7 @@
                 BorderBrush="Transparent"
                 BorderThickness="0">
                 <FontIcon
-                    FontFamily="{StaticResource SegoeFluent}"
+                    FontFamily="{ThemeResource SymbolThemeFontFamily}"
                     FontSize="12"
                     Glyph="&#xE112;" />
             </Button>

@@ -95,7 +95,7 @@
                             Command="{x:Bind Path=RefreshCommand}"
                             CornerRadius="24"
                             Visibility="{x:Bind Path=Loading, Mode=OneWay, Converter={StaticResource displayConvert}}">
-                            <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE72C;" />
+                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE72C;" />
                         </Button>
                         <TextBlock
                             HorizontalAlignment="Center"

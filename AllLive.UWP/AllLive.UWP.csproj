@@ -172,6 +172,8 @@
     <Compile Include="Helper\FavoriteRefreshGate.cs" />
     <Compile Include="Helper\MessageCenter.cs" />
     <Compile Include="Helper\SettingHelper.cs" />
+    <Compile Include="Helper\LanSyncPolicy.cs" />
+    <Compile Include="Helper\LanBiliCookieSync.cs" />
     <Compile Include="Helper\ThemeHelper.cs" />
     <Compile Include="Helper\Utils.cs" />
     <Compile Include="MainPage.xaml.cs">
@@ -426,8 +428,10 @@
   </ItemGroup>
   <ItemGroup />
   <ItemGroup>
-    <None Include="AllLive.UWP_TemporaryKey.pfx" />
-    <Content Include="Assets\Fonts\SegoeFluentIcons.ttf" />
+    <Content Include="..\THIRD_PARTY_NOTICES.txt">
+      <Link>THIRD_PARTY_NOTICES.txt</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
   <PropertyGroup Condition="'$(IncludeLocalService)' == 'true'">
     <DefineConstants>$(DefineConstants);BUNDLED_LOCAL_SERVICE</DefineConstants>

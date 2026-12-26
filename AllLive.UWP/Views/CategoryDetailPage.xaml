@@ -78,7 +78,7 @@
                 Visibility="{x:Bind Path=categoryDetailVM.Loading, Mode=OneWay, Converter={StaticResource displayConvert}}">
 
 
-                <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE72C;" />
+                <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE72C;" />
 
             </Button>
             <TextBlock

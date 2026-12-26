@@ -55,7 +55,7 @@ try {
         try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
     } finally { $archive.Dispose() }
     $identity = $manifest.SelectSingleNode('/*[local-name()="Bundle"]/*[local-name()="Identity"]')
-    if ($null -eq $identity -or $identity.GetAttribute('Name') -ne '5421.24244EC421563') {
+    if ($null -eq $identity -or $identity.GetAttribute('Name') -ne 'ked33.AllLive') {
         throw 'This bundle is not the expected AllLive application.'
     }
     $version = [version]$identity.GetAttribute('Version')
