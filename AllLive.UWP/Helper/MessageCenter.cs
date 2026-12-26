@@ -135,7 +135,10 @@ namespace AllLive.UWP.Helper
 
             var clock = LogHelper.Enabled ? Stopwatch.StartNew() : null;
             long reservedAt = -1, createdAt = -1, dispatcherAt = -1, registeredAt = -1, activatedAt = -1;
-            long shownAt = -1, renderedAt = -1, navigatingAt = -1, readyAt = -1;
+            long renderedAt = -1, navigatingAt = -1, readyAt = -1;
+            var presentation = new LiveRoomPresentation(clock);
+            Task<bool> switching = null;
+            Task slowPresentation = null;
             var outcome = "closed";
             var holdsOpeningClaim = true;
             CoreApplicationView newView = null;
@@ -175,6 +178,12 @@ namespace AllLive.UWP.Helper
                     newViewId = 0;
                 }
 
+                var source = ApplicationView.GetForCurrentView();
+                var sourceId = source.Id;
+                var sourceDispatcher = Window.Current.Dispatcher;
+                var useDesktopSwitch = Windows.System.Profile.AnalyticsInfo.VersionInfo.DeviceFamily == "Windows.Desktop"
+                    && !source.IsFullScreenMode
+                    && UIViewSettings.GetForCurrentView().UserInteractionMode == UserInteractionMode.Mouse;
                 using (var serviceView = LocalServiceManager.ReserveNewView())
                 {
                     reservedAt = clock?.ElapsedMilliseconds ?? -1;
@@ -192,6 +201,7 @@ namespace AllLive.UWP.Helper
                         {
                             RemoveLiveRoomWindow(liveRoomKey, newViewId);
                             Interlocked.Exchange(ref viewClosed, 1);
+                            presentation.MarkClosed();
                             stopWaitingForFirstFrame?.Invoke();
                             stopWaitingForFirstFrame = null;
                         }
@@ -226,24 +236,35 @@ namespace AllLive.UWP.Helper
                             OpenLiveRoomWindows[liveRoomKey] = newViewId;
                         ApplicationView.GetForCurrentView().Title = GetLiveRoomWindowTitle(data);
                         window.Content = root;
-                        // TryShow can present the shell before its caller resumes.
-                        firstFrame = WaitForLiveRoomFirstFrameAsync(window, root, clock, out stopWaitingForFirstFrame);
+                        // Arm both signals before Activate so a fast first frame cannot be lost.
+                        firstFrame = WaitForLiveRoomFirstFrameAsync(window, root, clock, out stopWaitingForFirstFrame, presentation);
+                        slowPresentation = Task.Delay(TimeSpan.FromSeconds(1));
+                        _ = WatchLiveRoomPresentationAsync(presentation, slowPresentation, newViewId, sourceDispatcher, window.Dispatcher);
                         window.Activate();
                         // Reapply after activation so the native title bar keeps the
                         // resolved theme colors for the view's first visible frame.
                         App.UpdateTitleBarColors();
                         activatedAt = clock?.ElapsedMilliseconds ?? -1;
+                        if (useDesktopSwitch && presentation.IsPending)
+                        {
+                            // Explicit source ID lets this view start the transition without
+                            // waiting for a round trip to the main UI. Keep both windows open.
+                            switching = presentation.SwitchAsync(token =>
+                                ApplicationViewSwitcher.SwitchAsync(newViewId, sourceId,
+                                    ApplicationViewSwitchingOptions.SkipAnimation).AsTask(token));
+                        }
                     })) return;
                 }
 
                 if (Volatile.Read(ref viewClosed) != 0) return;
-                var shown = await ApplicationViewSwitcher.TryShowAsStandaloneAsync(newViewId);
-                shownAt = clock?.ElapsedMilliseconds ?? -1;
+                var shown = await presentation.WaitAsync(switching, slowPresentation, token =>
+                    ApplicationViewSwitcher.TryShowAsStandaloneAsync(newViewId).AsTask(token));
                 if (Volatile.Read(ref viewClosed) != 0) return;
-                if (!shown)
+                if (shown != LiveRoomPresentation.Result.Visible)
                 {
-                    outcome = "show-rejected";
-                    Utils.ShowMessageToast("打开直播间窗口失败，请重试");
+                    var timedOut = shown == LiveRoomPresentation.Result.TimedOut;
+                    outcome = timedOut ? "show-timeout" : "show-rejected";
+                    Utils.ShowMessageToast(timedOut ? "直播间窗口显示超时，请重试" : "打开直播间窗口失败，请重试");
                     return;
                 }
 
@@ -270,8 +291,7 @@ namespace AllLive.UWP.Helper
                         if (!frame.Navigate(typeof(LiveRoomPage), data, new SuppressNavigationTransitionInfo()) ||
                             !(frame.Content is LiveRoomPage room))
                             throw new InvalidOperationException("Live room navigation failed.");
-                        // The page registers its attached title bar in Loaded. Keep the
-                        // loading bar attached until the page can take over the drag area.
+                        // Keep the loading UI until the real page has loaded.
                         void RemoveLoading()
                         {
                             root.Children.Remove(loading);
@@ -302,10 +322,17 @@ namespace AllLive.UWP.Helper
             }
             finally
             {
+                presentation.Dispose();
                 if (!pageReady && newView != null && Volatile.Read(ref viewClosed) == 0)
                 {
                     RemoveLiveRoomWindow(liveRoomKey, newViewId);
                     if (newViewId != 0) LocalServiceManager.UnregisterView(newViewId);
+                    // A stalled dispatcher must not keep the room locked against retries.
+                    if (holdsOpeningClaim)
+                    {
+                        ClearLiveRoomWindowOpening(liveRoomKey);
+                        holdsOpeningClaim = false;
+                    }
                     try
                     {
                         var cleanup = Task.CompletedTask;
@@ -332,8 +359,9 @@ namespace AllLive.UWP.Helper
                     _ = Task.Run(() => LogHelper.LogDebug(
                         $"[Window] Open timing result={outcome} view={newViewId} totalMs={totalMs} " +
                         $"reserveMs={reservedAt} createMs={createdAt} dispatcherMs={dispatcherAt} registeredMs={registeredAt} " +
-                        $"activateMs={activatedAt} showMs={shownAt} renderMs={renderedAt} " +
-                        $"navigateStartMs={navigatingAt} readyMs={readyAt}"));
+                        $"activateMs={activatedAt} showMs={presentation.ShowMs} renderMs={renderedAt} " +
+                        $"navigateStartMs={navigatingAt} readyMs={readyAt} method={presentation.Method} " +
+                        $"showStartMs={presentation.ShowStartMs} visibleMs={presentation.VisibleMs} error={presentation.Error}"));
                 }
             }
         }
@@ -381,7 +409,47 @@ namespace AllLive.UWP.Helper
             return loading;
         }
 
-        private static Task<long> WaitForLiveRoomFirstFrameAsync(Window window, Grid root, Stopwatch clock, out Action cancel)
+        private static async Task WatchLiveRoomPresentationAsync(LiveRoomPresentation presentation, Task slow,
+            int viewId, CoreDispatcher source, CoreDispatcher target)
+        {
+            // A XAML timer cannot detect a hidden window or a blocked UI thread.
+            // Stop the deadline permanently on first visibility, including a later minimize.
+            using (var deadline = new System.Threading.Timer(_ => presentation.Expire(), null,
+                TimeSpan.FromSeconds(12), Timeout.InfiniteTimeSpan))
+            {
+                await Task.WhenAny(presentation.Completion, slow).ConfigureAwait(false);
+                if (!presentation.IsPending) return;
+                _ = ProbeLiveRoomDispatcherAsync(presentation, viewId, source, true);
+                if (LogHelper.Enabled)
+                {
+                    _ = ProbeLiveRoomDispatcherAsync(presentation, viewId, target, false);
+                    LogHelper.LogDebug($"[Window] Still hidden view={viewId} method={presentation.Method} " +
+                        $"showStartMs={presentation.ShowStartMs} showMs={presentation.ShowMs}");
+                }
+                await presentation.Completion.ConfigureAwait(false);
+            }
+        }
+
+        private static async Task ProbeLiveRoomDispatcherAsync(LiveRoomPresentation presentation, int viewId,
+            CoreDispatcher dispatcher, bool isSource)
+        {
+            try
+            {
+                var timer = Stopwatch.StartNew();
+                long delay = -1;
+                await dispatcher.TryRunAsync(CoreDispatcherPriority.Normal, () =>
+                {
+                    delay = timer.ElapsedMilliseconds;
+                    if (isSource && presentation.IsPending && Window.Current.Visible)
+                        Utils.ShowMessageToast("正在打开直播间窗口…");
+                }).AsTask().ConfigureAwait(false);
+                LogHelper.LogDebug(() => $"[Window] Dispatch view={viewId} ui={(isSource ? "source" : "target")} delayMs={delay}");
+            }
+            catch { /* The user may have closed either window during the probe. */ }
+        }
+
+        private static Task<long> WaitForLiveRoomFirstFrameAsync(Window window, Grid root, Stopwatch clock, out Action cancel,
+            LiveRoomPresentation opening = null)
         {
             var presentation = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
             // Some presentation modes may skip the XAML render callback. Bound the
@@ -399,6 +467,7 @@ namespace AllLive.UWP.Helper
                 fallback.Stop();
                 if (args.Visible)
                 {
+                    opening?.MarkVisible();
                     CompositionTarget.Rendered += OnRendered;
                     fallback.Start();
                 }
@@ -424,6 +493,7 @@ namespace AllLive.UWP.Helper
             fallback.Tick += OnTimeout;
             if (window.Visible)
             {
+                opening?.MarkVisible();
                 CompositionTarget.Rendered += OnRendered;
                 fallback.Start();
             }

@@ -160,6 +160,7 @@
     <Compile Include="Helper\DouyinPauseToast.cs" />
     <Compile Include="Helper\ImageDimHelper.cs" />
     <Compile Include="Helper\LogHelper.cs" />
+    <Compile Include="Helper\LiveRoomPresentation.cs" />
     <Compile Include="Helper\PlaybackOperationGate.cs" />
     <Compile Include="Helper\PlaybackCdnPreferenceStore.cs" />
     <Compile Include="Views\LiveRoomPage.Health.cs">

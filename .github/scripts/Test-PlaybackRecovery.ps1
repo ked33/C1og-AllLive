@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'Test-PackageManifests.ps1')
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $sources = @(
+    (Join-Path $repoRoot 'AllLive.UWP\Helper\LiveRoomPresentation.cs'),
     (Join-Path $repoRoot 'AllLive.UWP\Helper\PlaybackOperationGate.cs'),
     (Join-Path $repoRoot 'AllLive.UWP\Helper\PlaybackCdnPreferenceStore.cs'),
     (Join-Path $repoRoot 'AllLive.Core\LiveStatusParser.cs'),
@@ -24,6 +25,7 @@ $sources = @(
     (Join-Path $repoRoot '.github\tests\DouyuAccountTests.cs'),
     (Join-Path $repoRoot '.github\tests\NetworkOptimizationTests.cs'),
     (Join-Path $repoRoot '.github\tests\PlaybackRecoveryTests.cs'),
+    (Join-Path $repoRoot '.github\tests\LiveRoomPresentationTests.cs'),
     (Join-Path $repoRoot '.github\tests\DouyinRequestGateTests.cs'),
     (Join-Path $repoRoot '.github\tests\DouyinStreamSelectorTests.cs'),
     (Join-Path $repoRoot '.github\tests\BilibiliRoomFilterTests.cs'),
@@ -34,6 +36,7 @@ $references = @(Get-ChildItem -LiteralPath (Join-Path $PSHOME 'ref') -Filter '*.
 $references += Join-Path $PSHOME 'Newtonsoft.Json.dll'
 # PowerShell ships Newtonsoft.Json for an older System.Runtime; use the host's compatible runtime.
 Add-Type -Path $sources -ReferencedAssemblies $references -CompilerOptions '/nowarn:1701'
+[AllLive.Tests.LiveRoomPresentationTests]::RunAsync().GetAwaiter().GetResult()
 [AllLive.Tests.PlaybackRecoveryTests]::RunAsync().GetAwaiter().GetResult()
 [AllLive.Tests.DouyinRequestGateTests]::RunAsync().GetAwaiter().GetResult()
 [AllLive.Tests.DouyinStreamSelectorTests]::Run()

@@ -1,6 +1,6 @@
 {
-	"version": "2.3.92",
-	"versionCode": 20392,
-	"message": "优化冷启动：减少主题重复应用，让关注页导航与初始化并行。",
+	"version": "2.3.93",
+	"versionCode": 20393,
+	"message": "优化桌面端直播间新窗口显示速度，增加慢开提示和超时保护。",
 	"url": "https://github.com/ked33/C1og-AllLive/actions"
 }
