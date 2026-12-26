@@ -589,7 +589,7 @@ namespace AllLive.UWP.Helper
                 var hostNames = NetworkInformation.GetHostNames();
                 foreach (var hostName in hostNames)
                 {
-                    if (hostName.Type != HostNameType.IPv4)
+                    if (hostName.Type != HostNameType.Ipv4)
                     {
                         continue;
                     }
