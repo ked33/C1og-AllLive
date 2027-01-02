@@ -11,6 +11,12 @@ foreach ($attribute in @('Name', 'Publisher', 'Version')) {
         throw "Manifest identity mismatch: $attribute"
     }
 }
+foreach ($manifest in @($universal, $desktop)) {
+    $visual = $manifest.SelectSingleNode('//*[local-name()="VisualElements"]')
+    if ($manifest.Package.Properties.DisplayName -ne '聚合直播' -or $visual.DisplayName -ne '聚合直播') {
+        throw 'Both package and Start menu display names must match the main window.'
+    }
+}
 # Package publisher ID = first 64 SHA-256 bits of UTF-16LE publisher, encoded as Windows base32.
 $hash = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::Unicode.GetBytes($desktop.Package.Identity.Publisher))
 $bits = (($hash[0..7] | ForEach-Object { [Convert]::ToString($_, 2).PadLeft(8, '0') }) -join '') + '0'

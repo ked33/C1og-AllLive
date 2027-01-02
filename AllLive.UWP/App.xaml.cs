@@ -1,7 +1,9 @@
 ﻿using AllLive.UWP.Helper;
+using AllLive.UWP.Models;
 using CoreConfig = AllLive.Core.Helper.CoreConfig;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -20,6 +22,7 @@ using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Data;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Navigation;
 
 namespace AllLive.UWP
@@ -35,7 +38,7 @@ namespace AllLive.UWP
         /// </summary>
         public App()
         {
-
+            startupClock.Start();
             this.InitializeComponent();
             ApplyDouyuSignServiceSetting();
             ApplyDouyuDeviceIdSetting();
@@ -136,11 +139,22 @@ namespace AllLive.UWP
         }
 
 
-        /// <summary>
-        /// 在应用程序由最终用户正常启动时进行调用。
-        /// 将在启动应用程序以打开特定文件等情况下使用。
-        /// </summary>
-        /// <param name="e">有关启动请求和过程的详细信息。</param>
+        // One foreground launch per process. Never hold up activation on this signal.
+        private static readonly Stopwatch startupClock = new Stopwatch();
+        private static readonly TaskCompletionSource<long> firstFrame =
+            new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal static Task FirstFrame => firstFrame.Task;
+        internal static long StartupMilliseconds => startupClock.ElapsedMilliseconds;
+        private bool prelaunched;
+
+        // Start the SELECT alongside XAML construction. Only the initial load consumes
+        // this task. Later visits, refreshes and imports always read the database again.
+        private static Task<List<FavoriteItem>> startupFavorites;
+        internal static Task<List<FavoriteItem>> TakeStartupFavorites()
+        {
+            return System.Threading.Interlocked.Exchange(ref startupFavorites, null);
+        }
+
         private static Task startupInitialization;
         private static readonly object startupInitializationLock = new object();
 
@@ -156,104 +170,90 @@ namespace AllLive.UWP
             }
         }
 
-        private static async Task InitializeStartupAsync()
+        private static Task InitializeStartupAsync()
         {
-            // Keep the first frame independent from storage and account I/O.
-            // These must be set synchronously before navigation can create pages.
-            NSDanmaku.Controls.Danmaku.InitDanmakuDpi();
-            if (Utils.IsXbox)
-            {
-                Windows.UI.ViewManagement.ApplicationView.GetForCurrentView().SetDesiredBoundsMode(Windows.UI.ViewManagement.ApplicationViewBoundsMode.UseCoreWindow);
-                App.Current.Resources["GridViewDesiredWidth"] = 200.0;
-                App.Current.Resources["GridViewItemHeight"] = 148.0;
-            }
-            await Task.WhenAll(
+            // The database and both account stores are independent of the XAML thread.
+            return Task.WhenAll(
                 DatabaseHelper.InitializeDatabase(),
-                ApplyDouyinCookieSettingAsync(),
-                DouyuAccount.InitializeAsync());
-            _ = DouyuAccount.RefreshAsync();
+                Task.Run(ApplyDouyinCookieSettingAsync),
+                Task.Run(DouyuAccount.InitializeAsync));
         }
 
-        private static Grid CreateStartupShell()
+        private static void OnFirstFrameRendered(object sender, RenderedEventArgs args)
         {
-            var shell = new Grid
-            {
-                Background = new SolidColorBrush(ThemeHelper.GetTitleBarBackgroundColor() ?? Colors.Transparent)
-            };
-            shell.Children.Add(new Image
-            {
-                Width = 96,
-                Height = 96,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Stretch = Stretch.Uniform,
-                Source = new Windows.UI.Xaml.Media.Imaging.BitmapImage(
-                    new Uri("ms-appx:///Assets/Square44x44Logo.scale-400.png"))
-            });
-            return shell;
+            if (Window.Current.Visible) firstFrame.TrySetResult(StartupMilliseconds);
         }
 
-        protected async override void OnLaunched(LaunchActivatedEventArgs e)
+        protected override async void OnLaunched(LaunchActivatedEventArgs e)
         {
-            var launchTiming = LogHelper.Enabled ? System.Diagnostics.Stopwatch.StartNew() : null;
-            LocalServiceManager.Initialize();
-            Frame rootFrame = Window.Current.Content as Frame;
-
-            // 不要在窗口已包含内容时重复应用程序初始化，
-            // 只需确保窗口处于活动状态
-            if (rootFrame == null)
+            if (e.PrelaunchActivated)
             {
-                // 创建要充当导航上下文的框架，并导航到第一页
-                rootFrame = new Frame();
-
-                rootFrame.NavigationFailed += OnNavigationFailed;
-                rootFrame.Navigated += RootFrame_Navigated;
-
-                if (e.PreviousExecutionState == ApplicationExecutionState.Terminated)
-                {
-                    //TODO: 从之前挂起的应用程序加载状态
-                }
-                // 将框架放在当前窗口中
-                Window.Current.Content = rootFrame;
-            }
-
-            if (e.PrelaunchActivated == false)
-            {
-                if (rootFrame.Content == null)
-                {
-                    rootFrame.Content = CreateStartupShell();
-                    ThemeHelper.Apply(rootFrame);
-                    Window.Current.Activate();
-
-                    // Start storage/account initialization, but build the page tree
-                    // immediately. FavoriteVM renders the local list before waiting
-                    // for account-dependent live status.
-                    _ = EnsureStartupInitializationAsync();
-                    rootFrame.Navigate(typeof(BaseFramePage), e.Arguments);
-                    LogHelper.LogDebug(() => "[Startup] Navigation requested; elapsedMs=" + launchTiming?.ElapsedMilliseconds);
-                }
-                else
-                {
-                    await EnsureStartupInitializationAsync();
-                    Window.Current.Activate();
-                }
-            }
-            else
-            {
+                prelaunched = true;
                 await EnsureStartupInitializationAsync();
+                return;
             }
 
-            ThemeHelper.Apply(rootFrame);
-            if (!e.PrelaunchActivated)
+            // A Windows prelaunch may precede the actual click by minutes.
+            var wasPrelaunched = prelaunched;
+            prelaunched = false;
+            if (wasPrelaunched) startupClock.Restart();
+            var launchMs = StartupMilliseconds;
+            var initialization = EnsureStartupInitializationAsync();
+            var window = Window.Current;
+            var rootFrame = window.Content as Frame;
+            if (rootFrame?.Content != null)
             {
+                window.Activate();
+                ThemeHelper.Apply(rootFrame);
                 LocalServiceManager.RegisterCurrentView();
                 DouyinPauseToast.RegisterCurrentView();
-                await EnsureStartupInitializationAsync();
-                LogHelper.LogDebug(() => "[Startup] Startup initialization complete; elapsedMs=" + launchTiming?.ElapsedMilliseconds);
+                await initialization;
+                return;
             }
+
+            startupFavorites = DatabaseHelper.GetFavorites();
+            LocalServiceManager.Initialize();
+            if (Utils.IsXbox)
+            {
+                ApplicationView.GetForCurrentView().SetDesiredBoundsMode(ApplicationViewBoundsMode.UseCoreWindow);
+                Resources["GridViewDesiredWidth"] = 200.0;
+                Resources["GridViewItemHeight"] = 148.0;
+            }
+
+            if (rootFrame == null)
+            {
+                rootFrame = new Frame();
+                rootFrame.NavigationFailed += OnNavigationFailed;
+                rootFrame.Navigated += RootFrame_Navigated;
+            }
+            var prepareMs = StartupMilliseconds;
+            ThemeHelper.Apply(rootFrame);
+            var themeMs = StartupMilliseconds;
+            window.Content = rootFrame;
+            rootFrame.Navigate(typeof(BaseFramePage), e.Arguments, new SuppressNavigationTransitionInfo());
+            var navigationMs = StartupMilliseconds;
+            CompositionTarget.Rendered += OnFirstFrameRendered;
+            window.Activate();
+            var activatedMs = StartupMilliseconds;
+            LocalServiceManager.RegisterCurrentView();
+            DouyinPauseToast.RegisterCurrentView();
+
+            // Some presentation modes skip Rendered. Only deferred work waits, and
+            // a missing callback must never disable live status or update checks.
+            await Task.WhenAny(FirstFrame, Task.Delay(500));
+            CompositionTarget.Rendered -= OnFirstFrameRendered;
+            firstFrame.TrySetResult(-1);
+            var frameMs = await firstFrame.Task;
+            if (LogHelper.Enabled)
+            {
+                _ = Task.Run(() => LogHelper.LogDebug(
+                    $"[Startup] prelaunch={wasPrelaunched} launchMs={launchMs} prepareMs={prepareMs} themeMs={themeMs} " +
+                    $"navigationMs={navigationMs} activatedMs={activatedMs} frameMs={frameMs}"));
+            }
+
+            await initialization;
+            _ = DouyuAccount.RefreshAsync();
         }
-
-
 
         // UISettings 必须复用单例：每次 new 并订阅 ColorValuesChanged 会被系统事件源
         // 永久持有（旧实例的订阅无法通过新实例的 -= 解除），反复调用会无限累积。

@@ -9,6 +9,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.6" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <Compile Include="../../../AllLive.UWP/Helper/DatabaseHelper.cs" Link="DatabaseHelper.cs" />
     <Compile Include="../../../AllLive.UWP/Helper/LocalDatabaseStore.cs" Link="LocalDatabaseStore.cs" />
     <Compile Include="../../../AllLive.UWP/Helper/DataImportParser.cs" Link="DataImportParser.cs" />
     <Compile Include="../../../AllLive.UWP/Helper/LanSyncPolicy.cs" Link="LanSyncPolicy.cs" />

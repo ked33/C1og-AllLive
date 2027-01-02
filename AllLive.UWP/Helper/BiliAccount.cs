@@ -49,6 +49,7 @@ namespace AllLive.UWP.Helper
             if (Logined)
             {
                 SetBiliSiteCookie();
+                await App.FirstFrame;
                 await LoadUserInfo();
             }
            

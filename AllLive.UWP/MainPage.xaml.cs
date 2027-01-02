@@ -17,6 +17,7 @@ using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Data;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Navigation;
 using AllLive.Core.Models;
 using Windows.ApplicationModel.Core;
@@ -42,6 +43,14 @@ namespace AllLive.UWP
             MessageCenter.UpdatePanelDisplayModeEvent += MessageCenter_UpdatePanelDisplayModeEvent;
             this.KeyDown += MainPage_KeyDown;
             SetPaneMode();
+            _ = BiliAccount.Instance.InitLoginInfo();
+            _ = CheckUpdateAfterFirstFrameAsync();
+        }
+
+        private async Task CheckUpdateAfterFirstFrameAsync()
+        {
+            await App.FirstFrame;
+            await Dispatcher.RunIdleAsync(args => { _ = CheckUpdate(); });
         }
 
         private void MainPage_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -86,8 +95,11 @@ namespace AllLive.UWP
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
-            _ = BiliAccount.Instance.InitLoginInfo();
-            _ = CheckUpdate();
+            if (frame.Content == null)
+            {
+                // Build the default tab now, without waiting for the NavigationView template.
+                frame.Navigate(typeof(FavoritePage), null, new SuppressNavigationTransitionInfo());
+            }
         }
 
         private static readonly Dictionary<string, Type> pageTypeMap = new Dictionary<string, Type>
@@ -102,12 +114,11 @@ namespace AllLive.UWP
 
         private void NavigationView_SelectionChanged(Microsoft.UI.Xaml.Controls.NavigationView sender, Microsoft.UI.Xaml.Controls.NavigationViewSelectionChangedEventArgs args)
         {
+            // The initial selection can be raised while InitializeComponent is still building the frame.
+            if (frame?.Content == null) return;
             var item = args.SelectedItem as Microsoft.UI.Xaml.Controls.NavigationViewItem;
-            if (item.Tag.ToString() == "设置" || item.Tag.ToString() == "Settings")
-            {
-                item.Tag = "SettingsPage";
-            }
-            if (!pageTypeMap.TryGetValue(item.Tag.ToString(), out var pageType))
+            var tag = args.IsSettingsSelected ? "SettingsPage" : item?.Tag as string;
+            if (tag == null || !pageTypeMap.TryGetValue(tag, out var pageType))
             {
                 return;
             }
@@ -161,6 +172,12 @@ namespace AllLive.UWP
         {
             try
             {
+                // Side-loaded packages use this fork's update feed and have no Store product.
+                if (Windows.ApplicationModel.Package.Current.SignatureKind != Windows.ApplicationModel.PackageSignatureKind.Store)
+                {
+                    await Utils.CheckVersion();
+                    return;
+                }
                 StoreContext context = StoreContext.GetDefault();
                 IReadOnlyList<StorePackageUpdate> updates = await context.GetAppAndOptionalStorePackageUpdatesAsync();
 

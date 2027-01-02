@@ -1,5 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using AllLive.UWP.Models;
@@ -10,53 +9,27 @@ namespace AllLive.UWP.Helper
     public static class DatabaseHelper
     {
         private static readonly object initializeSync = new object();
-        private static LocalDatabaseStore store;
-        private static Task initialization;
+        private static Task<LocalDatabaseStore> initialization;
 
-        public static Task InitializeDatabase()
+        internal static Task<LocalDatabaseStore> InitializeDatabase()
         {
+            // Publish just the task under the lock. A page requesting the store during
+            // SQLite open/migration must be able to await it without blocking the UI.
             lock (initializeSync)
             {
-                if (store != null)
-                {
-                    return Task.CompletedTask;
-                }
                 if (initialization == null || initialization.IsFaulted || initialization.IsCanceled)
                 {
-                    initialization = InitializeDatabaseCoreAsync();
+                    initialization = Task.Run(() =>
+                    {
+                        var path = Path.Combine(ApplicationData.Current.LocalFolder.Path, "alllive.db");
+                        return new LocalDatabaseStore(path);
+                    });
                 }
                 return initialization;
             }
         }
 
-        private static async Task InitializeDatabaseCoreAsync()
-        {
-            // Microsoft.Data.Sqlite uses ReadWriteCreate by default. Let SQLite
-            // create the file instead of paying for another WinRT storage call.
-            var databasePath = Path.Combine(ApplicationData.Current.LocalFolder.Path, "alllive.db");
-            await Task.Run(() =>
-            {
-                lock (initializeSync)
-                {
-                    if (store == null) store = new LocalDatabaseStore(databasePath);
-                }
-            }).ConfigureAwait(false);
-        }
-
-        private static LocalDatabaseStore Store
-        {
-            get
-            {
-                if (store == null)
-                {
-                    InitializeDatabase().GetAwaiter().GetResult();
-                }
-                lock (initializeSync)
-                {
-                    return store ?? throw new InvalidOperationException("数据库尚未初始化");
-                }
-            }
-        }
+        private static LocalDatabaseStore Store => InitializeDatabase().GetAwaiter().GetResult();
 
         public static void AddFavorite(FavoriteItem item) { Store.AddFavorite(item); }
         public static void UpdateFavoriteSort(long id, int sortOrder) { Store.UpdateFavoriteSort(id, sortOrder); }
@@ -65,8 +38,8 @@ namespace AllLive.UWP.Helper
         public static void DeleteFavorite() { Store.DeleteFavorite(); }
         public static async Task<List<FavoriteItem>> GetFavorites()
         {
-            await InitializeDatabase();
-            return await Task.Run(() => Store.GetFavorites());
+            var store = await InitializeDatabase().ConfigureAwait(false);
+            return await Task.Run(store.GetFavorites).ConfigureAwait(false);
         }
 
         public static Task ImportFavoritesAsync(IEnumerable<FavoriteItem> items, bool replace = false, bool updateExistingSort = true)
@@ -82,8 +55,8 @@ namespace AllLive.UWP.Helper
         public static void DeleteHistory() { Store.DeleteHistory(); }
         public static async Task<List<HistoryItem>> GetHistory()
         {
-            await InitializeDatabase();
-            return await Task.Run(() => Store.GetHistory());
+            var store = await InitializeDatabase().ConfigureAwait(false);
+            return await Task.Run(store.GetHistory).ConfigureAwait(false);
         }
 
         public static Task ImportHistoryAsync(IEnumerable<HistoryItem> items, bool replace = false)

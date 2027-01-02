@@ -437,14 +437,8 @@ namespace AllLive.UWP.Helper
                 return;
             }
             CaptureOriginal(dict, originals, key);
-            if (dict.ContainsKey(key))
-            {
-                dict[key] = value;
-            }
-            else
-            {
-                dict.Add(key, value);
-            }
+            // The indexer inserts or replaces. Avoid a second lookup through merged dictionaries.
+            dict[key] = value;
         }
 
         private static void RestoreResource(ResourceDictionary dict, Dictionary<string, object> originals, string key)

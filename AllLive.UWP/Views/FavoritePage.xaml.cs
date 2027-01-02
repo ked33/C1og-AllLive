@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
+using System.Threading.Tasks;
 using Windows.Foundation;
 using Windows.Foundation.Collections;
 using Windows.UI.Xaml;
@@ -36,6 +37,49 @@ namespace AllLive.UWP.Views
             favoriteVM = new FavoriteVM();
             this.NavigationCacheMode = NavigationCacheMode.Enabled;
             this.InitializeComponent();
+            if (LogHelper.Enabled && !App.FirstFrame.IsCompleted)
+            {
+                Loaded += OnStartupLoaded;
+            }
+        }
+
+        private long pageFrameMs = -1;
+
+        private void OnStartupLoaded(object sender, RoutedEventArgs args)
+        {
+            Loaded -= OnStartupLoaded;
+            CompositionTarget.Rendered += OnStartupRendered;
+            Unloaded += OnStartupUnloaded;
+        }
+
+        private void OnStartupUnloaded(object sender, RoutedEventArgs args) => StopStartupMeasurement();
+
+        private void StopStartupMeasurement()
+        {
+            CompositionTarget.Rendered -= OnStartupRendered;
+            Unloaded -= OnStartupUnloaded;
+        }
+
+        private void OnStartupRendered(object sender, RenderedEventArgs args)
+        {
+            if (!Window.Current.Visible || !IsLoaded) return;
+            if (pageFrameMs < 0) pageFrameMs = App.StartupMilliseconds;
+
+            // The page can be visible before SQLite returns. Count only a laid-out
+            // container or an explicit empty/filtered state, never an empty loading grid.
+            var first = FavoriteGrid.Items.Count == 0 ? null : FavoriteGrid.ContainerFromIndex(0) as FrameworkElement;
+            var hasCard = first != null && first.IsLoaded && first.ActualWidth > 0 && first.ActualHeight > 0;
+            if (!hasCard && !favoriteVM.IsEmpty && favoriteVM.Loading) return;
+            if (!hasCard && favoriteVM.DisplayItems.Count != 0) return;
+
+            StopStartupMeasurement();
+            var result = hasCard ? "card" : !favoriteVM.IsEmpty ? "error"
+                : favoriteVM.Items.Count == 0 ? "empty" : "filtered";
+            var pageMs = pageFrameMs;
+            var localFrameMs = App.StartupMilliseconds;
+            var renderedUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            _ = Task.Run(() => LogHelper.LogDebug(
+                $"[Startup] favoritesPageMs={pageMs} localFrameMs={localFrameMs} result={result} renderedUnixMs={renderedUnixMs}"));
         }
 
         private void MessageCenter_UpdateFavoriteEvent(object sender, EventArgs e)

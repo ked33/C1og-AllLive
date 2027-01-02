@@ -38,7 +38,7 @@
 
 ### 本 fork 的社区构建（GitHub Actions 安装包，x64）
 
-本仓库的 Actions 产物与上游商店版使用完全独立的包身份：包名（Identity Name）为 `ked33.AllLive`，发布者为 `CN=ked33`（未配置正式签名 Secrets 时自签名证书 Subject 同样为 `CN=ked33`），安装后在开始菜单显示为“聚合直播 (社区版)”。它不会覆盖上游 `xiaoyaocz` 商店版，版本检查也指向本 fork 仓库而非上游商店。构建成功后，按需下载：
+本仓库的 Actions 产物与上游商店版使用完全独立的包身份：包名（Identity Name）为 `ked33.AllLive`，发布者为 `CN=ked33`（未配置正式签名 Secrets 时自签名证书 Subject 同样为 `CN=ked33`），安装后在开始菜单显示为“聚合直播”。它不会覆盖上游 `xiaoyaocz` 商店版，版本检查也指向本 fork 仓库而非上游商店。构建成功后，按需下载：
 
 | Artifact | 内容 | 用途 |
 | --- | --- | --- |
@@ -69,6 +69,18 @@ Get-ChildItem -LiteralPath './x64' -Filter '*.appx' -File | ForEach-Object { Add
 签名逻辑保持原样：未配置完整签名 Secrets 时，每次构建都会生成新的自签名证书，因此需要导入对应版本的证书。`AllLive.cer` 与原产物中的版本化 `.cer` 是同一份证书，精简包只保留前者。
 
 两个 Artifact 均使用 ZIP 的最高压缩等级 `9`。主产物不包含 CMD 启动器、依赖目录、重复证书和调试符号。MSIX 和依赖包本身已经压缩，主要体积收益来自精简文件；不要拆改已签名的 `.msixbundle` 内部内容。
+
+### 测量“我的关注”启动耗时
+
+2.3.95 起，启动时并行读取 SQLite 和创建界面，首屏先显示本地关注，头像与实时状态随后补齐。启用“运行日志”，完全退出应用，在仓库根目录运行下方命令。脚本只启动一次已安装的应用，保留窗口供实际操作，不关闭现有进程。
+
+```powershell
+& '.\.github\scripts\Measure-UwpStartup.ps1'
+```
+
+- `LaunchToPageMs` 从请求 Windows 启动到“我的关注”页面首次渲染。`LaunchToLocalMs` 延伸到第一张卡片或明确的空列表状态。脚本根据应用记录的渲染时间计算，日志写入和轮询延迟不会加到结果里。
+- 比较有关注的正常启动时，只统计 `LocalState=card`。`empty` 表示没有关注，`filtered` 表示筛选后暂时没有可见项（例如隐藏未开播），`error` 表示加载失败。实时开播状态受网络影响，需单独评估。
+- 建议同一台设备、相同主题和关注列表，独立启动至少 10 次，记录中位数和最慢值。重启电脑后的第一次启动单独记录。若超过目标，先对比 `BeforeAppMs`、`AppToPageMs` 与 `PageToLocalMs`，再查看 `AllLive.log` 中的 `[Startup]` 分段时间。真正的鼠标点击到显示、首次点击是否响应，可用录屏复核。
 
 ## 数据同步与账号 Cookie 安全
 

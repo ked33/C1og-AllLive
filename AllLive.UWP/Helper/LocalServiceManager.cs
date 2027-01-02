@@ -128,7 +128,13 @@ namespace AllLive.UWP.Helper
 
         private static async void ObserveStartup()
         {
-            try { await EnsureReadyAsync().ConfigureAwait(false); }
+            try
+            {
+                // Register ownership immediately, but leave CPU and disk to the first frame.
+                // A real request can still call EnsureReadyAsync directly at any time.
+                await App.FirstFrame.ConfigureAwait(false);
+                await EnsureReadyAsync().ConfigureAwait(false);
+            }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {

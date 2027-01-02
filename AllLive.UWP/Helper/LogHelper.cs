@@ -23,7 +23,7 @@ namespace AllLive.UWP.Helper
         private static readonly object configurationLock = new object();
         public static bool Enabled => enabled;
         public static volatile LoggingConfiguration config;
-        public static NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
+        private static NLog.Logger logger;
         public static void SetEnabled(bool enabled)
         {
             LogHelper.enabled = enabled;
@@ -87,6 +87,7 @@ namespace AllLive.UWP.Helper
                             };
                             logConfig.AddRule(LogLevel.Debug, LogLevel.Fatal, logfile);
                             NLog.LogManager.Configuration = logConfig;
+                            logger = NLog.LogManager.GetLogger(typeof(LogHelper).FullName);
                             config = logConfig;
                         }
                     }

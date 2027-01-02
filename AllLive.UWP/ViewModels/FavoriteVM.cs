@@ -132,7 +132,7 @@ namespace AllLive.UWP.ViewModels
                 await _refreshRunGate.WaitAsync(token);
                 gateTaken = true;
                 token.ThrowIfCancellationRequested();
-                var list = await DatabaseHelper.GetFavorites();
+                var list = await (App.TakeStartupFavorites() ?? DatabaseHelper.GetFavorites());
                 if (version != _refreshVersion)
                 {
                     return;
@@ -147,7 +147,9 @@ namespace AllLive.UWP.ViewModels
                 LoaddingLiveStatus = true;
                 // The local list is already bound. Account cookies and site
                 // configuration must be ready before starting live-status probes.
-                await global::AllLive.UWP.App.EnsureStartupInitializationAsync();
+                await App.FirstFrame;
+                token.ThrowIfCancellationRequested();
+                await App.EnsureStartupInitializationAsync();
                 if (version != _refreshVersion)
                 {
                     return;

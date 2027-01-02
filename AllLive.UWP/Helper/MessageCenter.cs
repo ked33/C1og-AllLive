@@ -94,8 +94,16 @@ namespace AllLive.UWP.Helper
             NavigatePage(typeof(LiveRoomPage), arg);
         }
 
+        private static bool danmakuDpiInitialized;
+
         public async static void NavigatePage(Type page, object data)
         {
+            // Initialize on the main UI thread before either presentation path creates a room.
+            if (page == typeof(LiveRoomPage) && !danmakuDpiInitialized)
+            {
+                NSDanmaku.Controls.Danmaku.InitDanmakuDpi();
+                danmakuDpiInitialized = true;
+            }
             if (SettingHelper.GetValue(SettingHelper.NEW_WINDOW_LIVEROOM, true) && page == typeof(LiveRoomPage))
                 await OpenLiveRoomWindowAsync(data);
             else

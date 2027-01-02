@@ -62,6 +62,7 @@
         </Grid>
         <Grid Grid.Row="1">
             <controls:MyAdaptiveGridView
+                x:Name="FavoriteGrid"
                 Margin="8,0,8,8"
                 CanLoadMore="False"
                 DesiredWidth="400"
@@ -101,13 +102,16 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition />
                             </Grid.ColumnDefinitions>
-                            <PersonPicture
-                                Width="56"
-                                Height="48"
-                                Background="Blue"
-                                BorderThickness="0"
-                                Opacity="{Binding Opacity, Source={StaticResource ImageDimState}}"
-                                ProfilePicture="{x:Bind Path=Photo, Converter={StaticResource avatarDecodeConvert}}" />
+                            <!-- Phasing uses the child's opacity. Keep the user's dim setting on its parent. -->
+                            <Border Width="56" Height="48" Opacity="{Binding Opacity, Source={StaticResource ImageDimState}}">
+                                <PersonPicture
+                                    x:Phase="1"
+                                    Width="56"
+                                    Height="48"
+                                    Background="Blue"
+                                    BorderThickness="0"
+                                    ProfilePicture="{x:Bind Path=Photo, Converter={StaticResource avatarDecodeConvert}}" />
+                            </Border>
                             <Grid
                                 Grid.Column="1"
                                 Margin="8,0,0,0"

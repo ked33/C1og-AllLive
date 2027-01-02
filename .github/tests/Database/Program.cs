@@ -23,6 +23,7 @@ namespace AllLive.Tests
             Directory.CreateDirectory(directory);
             try
             {
+                await TestStartupAsync(directory);
                 TestValidationAndRollback(Path.Combine(directory, "rollback.db"));
                 TestHistoryTimestamps(Path.Combine(directory, "history.db"));
                 TestDuplicateMigration(Path.Combine(directory, "migration.db"));
@@ -37,6 +38,54 @@ namespace AllLive.Tests
                 SqliteConnection.ClearAllPools();
                 Directory.Delete(directory, true);
             }
+        }
+
+        private static async Task TestStartupAsync(string directory)
+        {
+            // Stall the worker before SQLite opens, just as slow user storage would.
+            // The page must get a pending Task immediately, not block on the init lock.
+            var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var timeout = TimeSpan.FromSeconds(5);
+            var attempts = 0;
+            using (var release = new System.Threading.ManualResetEventSlim())
+            {
+                Windows.Storage.ApplicationData.GetPath = () =>
+                {
+                    if (System.Threading.Interlocked.Increment(ref attempts) == 1)
+                        throw new IOException("injected initialization failure");
+                    entered.TrySetResult(true);
+                    if (!release.Wait(TimeSpan.FromSeconds(15))) throw new TimeoutException();
+                    return directory;
+                };
+                try
+                {
+                    await DatabaseHelper.InitializeDatabase();
+                    throw new InvalidOperationException("expected initial database failure");
+                }
+                catch (IOException) { }
+
+                var opening = DatabaseHelper.InitializeDatabase();
+                await entered.Task.WaitAsync(timeout);
+                Task<System.Collections.Generic.List<FavoriteItem>> read;
+                try
+                {
+                    // StartNew intentionally preserves the inner task returned to the caller.
+                    var shared = await Task.Factory.StartNew(DatabaseHelper.InitializeDatabase).WaitAsync(timeout);
+                    Assert(ReferenceEquals(shared, opening), "startup shares a single retry");
+                    read = await Task.Factory.StartNew(DatabaseHelper.GetFavorites).WaitAsync(timeout);
+                    Assert(!read.IsCompleted, "first favorites read yields while storage is blocked");
+                }
+                finally { release.Set(); }
+
+                using (await opening.WaitAsync(timeout))
+                {
+                    Assert((await read.WaitAsync(timeout)).Count == 0, "empty list on first run");
+                    DatabaseHelper.AddFavorite(Favorite("startup"));
+                    Assert((await DatabaseHelper.GetFavorites()).Single().RoomID == "startup", "later reads see new rows");
+                    Assert(attempts == 2, "one failed open and one successful shared open");
+                }
+            }
+            Console.WriteLine("PASS: nonblocking favorite startup, shared database open and fault retry.");
         }
 
         private static void TestValidationAndRollback(string path)
@@ -226,5 +275,17 @@ INSERT INTO Favorite VALUES(1,'legacy','虎牙直播',NULL,'room');");
         {
             if (!condition) throw new InvalidOperationException(message);
         }
+    }
+}
+
+// Substitute only the UWP path provider. All tests use the real SQLite store in a temporary directory.
+namespace Windows.Storage
+{
+    internal sealed class ApplicationData
+    {
+        internal static Func<string> GetPath;
+        internal static ApplicationData Current { get; } = new ApplicationData();
+        internal ApplicationData LocalFolder => this;
+        internal string Path => GetPath();
     }
 }

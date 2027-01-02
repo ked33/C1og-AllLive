@@ -10,12 +10,12 @@
   <Identity
     Name="ked33.AllLive"
     Publisher="CN=ked33"
-    Version="2.3.94.0" />
+    Version="2.3.95.0" />
 
   <mp:PhoneIdentity PhoneProductId="a29ec443-66b9-4d8d-8fd1-ffa29cf08e96" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
-    <DisplayName>聚合直播 (社区版)</DisplayName>
+    <DisplayName>聚合直播</DisplayName>
     <PublisherDisplayName>ked33</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -33,7 +33,7 @@
       Executable="$targetnametoken$.exe"
       EntryPoint="AllLive.UWP.App">
       <uap:VisualElements
-        DisplayName="聚合直播 (社区版)"
+        DisplayName="聚合直播"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png"
         Description="聚合多个网站的直播"
